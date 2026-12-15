@@ -3,13 +3,13 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "freefall"
-version = "0.1.0"
-description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
+name = "skywan"
+version = "0.2.0"
+description = "Open-source voice-and-screen computer-use agent for macOS that merges Freefall with the capabilities of OpenAI Skydive; works with any model (GLM, OpenAI, Anthropic, Gemini, OpenRouter, local)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-authors = [{ name = "Freefall contributors" }]
+authors = [{ name = "Skywan contributors (forked from Freefall by Walid Boulanouar and contributors)" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
@@ -46,6 +46,8 @@ dependencies = [
   "uvicorn==0.57.0",
 
   "httpx==0.29.0",
+  # SOCKS proxy support for httpx (ALL_PROXY=socks5:// shells). Pure Python.
+  "socksio==1.0.0",
   "anyio==4.16.0",
   "certifi==2026.11.20",
   "h11==0.16.0",
@@ -74,7 +76,9 @@ voice = ["sounddevice==0.5.6"]
 dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", "pygments==2.21.0"]
 
 [project.scripts]
-freefall = "freefall.cli:main"
+skywan = "skywan.cli:main"
+# Compatibility alias for scripts written for Freefall.
+freefall = "skywan.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

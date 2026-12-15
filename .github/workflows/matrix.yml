@@ -66,7 +66,7 @@ jobs:
       - name: Install the brain for the end-to-end test
         run: |
           python -m pip install --disable-pip-version-check -e ".[dev]"
-          echo "FREEFALL_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+          echo "SKYWAN_PYTHON=$(python -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
       - name: Rust toolchain (pinned)
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update

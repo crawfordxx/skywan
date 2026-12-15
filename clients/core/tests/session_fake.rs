@@ -3,13 +3,13 @@
 
 use std::time::Duration;
 
-use freefall_client_core::fakes::{self, FakeHandles};
-use freefall_client_core::media;
-use freefall_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
-use freefall_client_core::protocol::*;
-use freefall_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
-use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
-use freefall_client_core::{Client, ClientConfig};
+use skywan_client_core::fakes::{self, FakeHandles};
+use skywan_client_core::media;
+use skywan_client_core::privacy::{AxNode, CaptureScope, TargetBinding};
+use skywan_client_core::protocol::*;
+use skywan_client_core::safety::{ConfirmPolicy, Decision, UserEvent, UserEventKind};
+use skywan_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+use skywan_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
 
 const APP: TargetBinding = TargetBinding { pid: 4242, start_time: 1 };
@@ -49,13 +49,13 @@ impl Brain {
 fn session(mode: Mode, private: bool) -> (Client<MemTransport>, Brain, FakeHandles) {
     let (client_end, brain_end) = mem_pair();
     let (backends, handles) = fakes::backends(private.then_some(APP));
-    let mut cfg = ClientConfig::new("freefall-test/0.1");
+    let mut cfg = ClientConfig::new("skywan-test/0.1");
     cfg.mode = mode;
     if private {
         cfg.scope = CaptureScope::Private { display: 1, binding: APP, name: "FixtureApp".into() };
     }
     let mut brain = Brain(brain_end);
-    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    brain.say("session.created", json!({"session": "s_1", "brain": "skywan/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
     c.start(Duration::from_secs(1)).unwrap();
     let create = brain.expect("session.create");

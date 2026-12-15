@@ -15,12 +15,12 @@ from PIL import Image
 from websockets.asyncio.client import unix_connect
 from websockets.asyncio.server import unix_serve
 
-from freefall import instant
-from freefall.commands import Command, Rejected, parse_line
-from freefall.config import Config
-from freefall.safety.gate import SafetyGate
-from freefall.server import Hub
-from freefall.server.session import HEADER
+from skywan import instant
+from skywan.commands import Command, Rejected, parse_line
+from skywan.config import Config
+from skywan.safety.gate import SafetyGate
+from skywan.server import Hub
+from skywan.server.session import HEADER
 
 
 # ------------------------------------------------------------------ grammar
@@ -199,7 +199,7 @@ class NoNetwork:
         monkeypatch.setattr(socket.socket, "connect", connect)
         monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
         monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-        monkeypatch.setattr("freefall.server.session.get_provider", no_model)
+        monkeypatch.setattr("skywan.server.session.get_provider", no_model)
 
 
 @asynccontextmanager
@@ -357,7 +357,7 @@ def test_unmatched_text_still_goes_to_the_model(monkeypatch):
         built.append(args[0])
         return Planner()
 
-    monkeypatch.setattr("freefall.server.session.get_provider", provider)
+    monkeypatch.setattr("skywan.server.session.get_provider", provider)
 
     async def run():
         async with client("dry-run", decider="fake") as (ws, s):

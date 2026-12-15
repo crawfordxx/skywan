@@ -1,3 +1,7 @@
-"""Freefall: open-source, model-agnostic voice-and-screen computer-use agent for macOS and Windows."""
+"""Compatibility shim: Freefall was renamed to Skywan.
 
-__version__ = "0.1.0"
+`import freefall` and `python -m freefall.cli` keep working and resolve to
+the `skywan` package. New code should import `skywan`.
+"""
+from skywan import *  # noqa: F401,F403
+from skywan import __version__  # noqa: F401

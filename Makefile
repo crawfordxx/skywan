@@ -1,13 +1,13 @@
-# Freefall: one-word entry points. Everything stays inside this folder (.venv, app/build).
+# Skywan: one-word entry points. Everything stays inside this folder (.venv, app/build).
 PY := .venv/bin/python
-CLI := $(PY) -m freefall.cli
+CLI := $(PY) -m skywan.cli
 
 .PHONY: app app-debug brain-only open brain doctor demo test test-python test-swift clean help
 
 help:
-	@echo "make app         Python brain + Freefall.app in one go (scripts/install.sh)"
+	@echo "make app         Python brain + Skywan.app in one go (scripts/install.sh)"
 	@echo "make app-debug   same, with a faster debug build of the app"
-	@echo "make open        open app/build/Freefall.app"
+	@echo "make open        open app/build/Skywan.app"
 	@echo "make doctor      check permissions, keys and models, with fixes in plain words"
 	@echo "make demo        safe dry run in the terminal with the scripted demo model (no key)"
 	@echo "make brain       run the brain on ws://127.0.0.1:8765 (the app starts one by itself)"
@@ -25,7 +25,7 @@ brain-only:
 	scripts/install.sh --brain
 
 open:
-	open app/build/Freefall.app
+	open app/build/Skywan.app
 
 $(PY):
 	scripts/install.sh --brain
@@ -70,16 +70,16 @@ test-brain: venv
 test-protocol: venv
 	$(PY) -m pytest -p no:cacheprovider tests/test_protocol_spec.py
 	app/scripts/test.sh --filter ProtocolSpecTests
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-client-core --test spec
+	cargo test --locked --manifest-path $(CLIENTS) -p skywan-client-core --test spec
 
 test-clients: venv
-	FREEFALL_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
+	SKYWAN_PYTHON=$(abspath $(PY)) cargo test --locked --manifest-path $(CLIENTS)
 
 test-windows:
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-windows
+	cargo test --locked --manifest-path $(CLIENTS) -p skywan-windows
 
 test-linux:
-	cargo test --locked --manifest-path $(CLIENTS) -p freefall-linux
+	cargo test --locked --manifest-path $(CLIENTS) -p skywan-linux
 
 test-macos:
 	app/scripts/test.sh

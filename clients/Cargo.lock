@@ -76,7 +76,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "freefall-client-core"
+name = "skywan-client-core"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -85,17 +85,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "freefall-linux"
+name = "skywan-linux"
 version = "0.1.0"
 dependencies = [
- "freefall-client-core",
+ "skywan-client-core",
 ]
 
 [[package]]
-name = "freefall-windows"
+name = "skywan-windows"
 version = "0.1.0"
 dependencies = [
- "freefall-client-core",
+ "skywan-client-core",
 ]
 
 [[package]]

@@ -1,23 +1,23 @@
-//! The Rust protocol against protocol/freefall-protocol.v1.json: the same
+//! The Rust protocol against protocol/skywan-protocol.v1.json: the same
 //! events in each direction, client payloads with only spec keys and every
 //! required key, and every brain example parses.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use freefall_client_core::media::HEADER_BYTES;
-use freefall_client_core::privacy::{CaptureScope, TargetBinding, element_table, AxNode};
-use freefall_client_core::protocol::*;
+use skywan_client_core::media::HEADER_BYTES;
+use skywan_client_core::privacy::{CaptureScope, TargetBinding, element_table, AxNode};
+use skywan_client_core::protocol::*;
 use serde_json::{Value, json};
 
 fn spec() -> Value {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     loop {
-        let p = dir.join("protocol/freefall-protocol.v1.json");
+        let p = dir.join("protocol/skywan-protocol.v1.json");
         if p.is_file() {
             return serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
         }
-        assert!(dir.pop(), "protocol/freefall-protocol.v1.json not found");
+        assert!(dir.pop(), "protocol/skywan-protocol.v1.json not found");
     }
 }
 
@@ -70,7 +70,7 @@ fn client_payloads_fit_the_spec() {
     let display = DisplayInfo { id: 1, width_pt: 1280.0, height_pt: 800.0, scale: 1.0, origin: [0.0, 0.0] };
     keys_fit(&s, "Display", &display);
     keys_fit(&s, "SessionCreate", &SessionCreate {
-        client: "freefall-windows/0.1".into(),
+        client: "skywan-windows/0.1".into(),
         displays: vec![display],
         modes: vec![Mode::DryRun, Mode::Background],
         mode: Mode::Background,

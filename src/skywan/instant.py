@@ -1,0 +1,364 @@
+"""Instant commands: a small English grammar matched before any model call.
+
+    open <app or folder>       -> open "<name>"
+    scroll up|down [N]         -> scroll X Y 0 DY   (N notches of 3 lines, default 3)
+    next tab | previous tab    -> press control+tab | press control+shift+tab
+    zoom in | zoom out         -> press cmd+= | press cmd+-
+    press <key chord>          -> press <chord>
+    click | double click | right click   -> at the pointer
+    type <text>                -> type "<text>"
+    again | a little more      -> within 15 s of a scroll: the same scroll
+                                  (a little more: half of it)
+
+A match becomes ordinary command lines. The session runs them through the
+safety gate and its mode (dry-run, background, drive) exactly like lines a
+model wrote. Anything else, including a phrase that only looks like one of
+these ("open the settings and turn on dark mode", "type a reply to Anna"),
+returns None and goes to the model as before. No model, network or key is
+needed for a match.
+
+中文同样免模型直达：
+    打开 X / 开一下 X / 启动 X        -> open "X"
+    向下滚动 / 往下翻 [3行|一点|多一点]  -> scroll
+    下一个标签页 / 上一个标签页         -> press control+tab ...
+    放大 / 缩小                        -> press cmd+= | cmd+-
+    按一下 cmd+t / 按回车 / 按 esc     -> press ...
+    点击 / 双击 / 右键                 -> 在指针处点击
+    输入 xxx / 打字 "xxx"              -> type "xxx"
+    再来一次 / 多一点                  -> 重复上一次滚动
+带"然后/再/并/之后"等词的句子是任务，照常交给模型。
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+
+from .act.keys import parse_combo
+from .commands import MAX_TYPE_CHARS, quote
+
+REPEAT_WINDOW_S = 15.0
+NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
+DEFAULT_NOTCHES = 3
+MAX_NOTCHES = 30
+MAX_OPEN_CHARS = 60
+
+# Words that make a phrase a task for the model rather than an instant command.
+_TASKY = re.compile(r"\b(and|then|in|into|on|onto|to|with|for|from|at|about|after|before|until|so|that|which|if)\b|[,;:!?]", re.I)
+_ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
+_OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
+_POLITE = re.compile(r"^(?:please\s+|hey\s+skywan[,\s]+|skywan[,\s]+|can you\s+|could you\s+)+", re.I)
+_SCROLL = re.compile(
+    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
+    re.I,
+)
+_TAB = re.compile(r"^(?:(?:go|switch)\s+to\s+)?(?:the\s+)?(next|previous|prev)\s+tab$", re.I)
+_ZOOM = re.compile(r"^zoom\s+(in|out)$", re.I)
+_CLICK = re.compile(r"^(double[\s-]?click|right[\s-]?click|click)(?:\s+(?:here|there|it|that))?$", re.I)
+_REPEAT = re.compile(
+    r"^(?:(again|once\s+more|one\s+more\s+time|keep\s+going|keep\s+scrolling|scroll\s+more|more)"
+    r"|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$",
+    re.I,
+)
+
+# ---- 中文即时指令 ------------------------------------------------------------
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_ZH_POLITE = re.compile(
+    r"^(?:请|麻烦|帮我|帮忙|劳驾|能否|能不能|可以|你好[，,、\s]*|skywan[，,、\s]*|嘿[，,、\s]*skywan[，,、\s]*)+",
+    re.I,
+)
+_ZH_TASKY = re.compile(r"然后|再|并且|并|和|之后|接着|里面|上面|以后|如果|改成|改为|告诉|回复|写给|发给|搜索|查找|关于|一段|总结|翻译")
+_ZH_OPEN = re.compile(r"^(?:打开|开一下|开开|启动|运行)\s*(.+)$")
+_ZH_NAME_OK = re.compile(r"^[\w .'&+~/\-（）()：:]+$")
+_ZH_STRIP_TAIL = re.compile(r"(应用|软件|程序|文件夹|目录|\bapp\b)\s*$", re.I)
+_ZH_SCROLL = re.compile(
+    r"^(?:(?:向|往)(下|上)(?:滚动|滑|滚|翻|翻页|划)|(?:(下|上)(?:滚|翻)))"
+    r"(?:\s*(\d{1,3})\s*(?:行|格|次|下))?(?:\s*(一点|一点点|多一些|多一点|多|很多|大幅|不少))?$"
+)
+_ZH_TAB = re.compile(r"^(?:(?:切换|换)到)?(下一?个|上一?个)(?:标签页|标签|tab)$", re.I)
+_ZH_ZOOM = re.compile(r"^(放大|缩小)$")
+_ZH_PRESS = re.compile(r"^(?:按一下|按下|按键|按)\s*(.+)$")
+_ZH_KEY_ALIAS = {"回车": "return", "确定": "return", " Esc": "escape", "esc": "escape", "空格": "space", "删除": "delete", "退格": "backspace"}
+_ZH_CLICK = re.compile(r"^(双击|双点|右键点击|右击|右键|单击|点击|点一下|点这里|点)(?:这里|它|一下)?$")
+_ZH_TYPE = re.compile(r"^(?:输入|打字|键入)\s*(.+)$")
+_ZH_REPEAT = re.compile(r"^(再来一次|再滚一次|再来|继续滚|继续|再多一点|多一点|多一些|多)$")
+
+
+class InstantError(ValueError):
+    """A matched command that cannot run here; the message is for the user."""
+
+
+@dataclass(frozen=True)
+class Intent:
+    kind: str  # open | scroll | press | click | type | repeat
+    text: str = ""  # open: the name; type: the text
+    keys: tuple[str, ...] = ()
+    dx: int = 0
+    dy: int = 0
+    button: str = "left"
+    count: int = 1
+    scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
+
+
+def _clean(text: str) -> str:
+    s = text.strip().replace("’", "'")
+    s = _POLITE.sub("", s)
+    s = re.sub(r"\s+please$", "", s, flags=re.I)
+    return s.rstrip(" .!").strip()
+
+
+def _quoted(s: str) -> str | None:
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
+        return s[1:-1]
+    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
+        return s[1:-1]
+    return None
+
+
+def _match_zh(s: str, *, last_scroll: tuple[float, int, int] | None, now: float | None) -> Intent | None:
+    """The instant command a Chinese phrase asks for, or None (send it to the model)."""
+    s = _ZH_POLITE.sub("", s).strip().rstrip("。！!，,、").strip()
+    if not s:
+        return None
+
+    m = _ZH_OPEN.match(s)
+    if m:
+        name = re.sub(r"^的\s*", "", m.group(1)).strip()
+        name = _ZH_STRIP_TAIL.sub("", name).strip()
+        if (
+            not name
+            or len(name) > MAX_OPEN_CHARS
+            or not _ZH_NAME_OK.match(name)
+            or _ZH_TASKY.search(name)
+            or name in {"标签页", "新标签页", "新窗口", "它", "这个", "那个"}
+        ):
+            return None
+        return Intent("open", text=name)
+
+    m = _ZH_SCROLL.match(s)
+    if m:
+        down = (m.group(1) or m.group(2)) == "下"
+        sign = 1 if down else -1
+        notches = DEFAULT_NOTCHES
+        if m.group(3):
+            notches = int(m.group(3))
+            if not 1 <= notches <= MAX_NOTCHES:
+                return None
+        elif m.group(4):
+            word = m.group(4)
+            notches = 8 if word in {"很多", "大幅", "不少"} else 1 if word in {"一点", "一点点"} else DEFAULT_NOTCHES
+        return Intent("scroll", dy=sign * notches * NOTCH_PX)
+
+    m = _ZH_TAB.match(s)
+    if m:
+        keys = ("control", "tab") if m.group(1).startswith("下") else ("control", "shift", "tab")
+        return Intent("press", keys=keys)
+
+    m = _ZH_ZOOM.match(s)
+    if m:
+        return Intent("press", keys=("cmd", "=") if m.group(1) == "放大" else ("cmd", "-"))
+
+    m = _ZH_PRESS.match(s)
+    if m:
+        chord = m.group(1).replace("＋", "+").replace(" ", "+").strip("+").lower()
+        chord = _ZH_KEY_ALIAS.get(chord, chord)
+        keys = parse_combo(chord)
+        if keys is None:
+            return None
+        return Intent("press", keys=tuple(keys))
+
+    m = _ZH_CLICK.match(s)
+    if m:
+        word = m.group(1)
+        if word in {"双击", "双点"}:
+            return Intent("click", count=2)
+        if word in {"右键点击", "右击", "右键"}:
+            return Intent("click", button="right")
+        return Intent("click")
+
+    m = _ZH_TYPE.match(s)
+    if m:
+        rest = m.group(1).strip()
+        q = _quoted(rest)
+        body = q if q is not None else rest
+        if q is None and _ZH_TASKY.search(body):
+            return None  # "输入一段话告诉Anna..." is a task for the model
+        if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
+            return None
+        return Intent("type", text=body)
+
+    m = _ZH_REPEAT.match(s)
+    if m and last_scroll is not None and now is not None:
+        t, dx, dy = last_scroll
+        if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
+            return Intent("repeat", dx=dx, dy=dy, scale=0.5 if m.group(1) in {"再多一点", "多一点", "多一些"} else 1.0)
+    return None
+
+
+def match(text: str, *, last_scroll: tuple[float, int, int] | None = None, now: float | None = None) -> Intent | None:
+    """The instant command `text` asks for, or None (send it to the model).
+
+    `last_scroll` is (time, dx, dy) of the last scroll that ran in this
+    session; "again" and "a little more" match only within 15 s of it.
+    """
+    if not isinstance(text, str) or "\n" in text.strip() or len(text) > MAX_TYPE_CHARS + 16:
+        return None
+    s = _clean(text)
+    if not s:
+        return None
+    if _CJK.search(s):
+        return _match_zh(s, last_scroll=last_scroll, now=now)
+    low = s.lower()
+    verb, _, rest = s.partition(" ")
+    verb = verb.lower()
+    rest = rest.strip()
+
+    if verb == "type" and rest:
+        q = _quoted(rest)
+        if q is not None:
+            body = q
+        else:
+            # Unquoted: literal text only when it does not read like a task
+            # ("type a reply to Anna" goes to the model; quote it to type it).
+            body = rest
+            if _ARTICLE.match(body) or _TASKY.search(body):
+                return None
+        if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
+            return None
+        return Intent("type", text=body)
+
+    if verb == "open" and rest:
+        name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        name = re.sub(r"\s+(app|application)$", "", name, flags=re.I).strip()
+        name = re.sub(r"\s+folder$", "", name, flags=re.I).strip()
+        if (
+            not name
+            or len(name) > MAX_OPEN_CHARS
+            or len(name.split()) > 4
+            or not _OPEN_NAME.match(name)
+            or _ARTICLE.match(name)
+            or _TASKY.search(name)
+            or name.lower() in {"tab", "window", "it", "this", "that", "up", "a new tab", "new tab"}
+        ):
+            return None
+        return Intent("open", text=name)
+
+    m = _SCROLL.match(low)
+    if m:
+        sign = 1 if m.group(1) == "down" else -1
+        notches = DEFAULT_NOTCHES
+        if m.group(2):
+            notches = int(m.group(2))
+            if not 1 <= notches <= MAX_NOTCHES:
+                return None
+        elif m.group(3):
+            word = m.group(3)
+            notches = 8 if "lot" in word else DEFAULT_NOTCHES if word == "more" else 1
+        return Intent("scroll", dy=sign * notches * NOTCH_PX)
+
+    m = _TAB.match(low)
+    if m:
+        keys = ("control", "tab") if m.group(1) == "next" else ("control", "shift", "tab")
+        return Intent("press", keys=keys)
+
+    m = _ZOOM.match(low)
+    if m:
+        return Intent("press", keys=("cmd", "=") if m.group(1) == "in" else ("cmd", "-"))
+
+    if verb == "press" and rest:
+        chord = re.sub(r"^(the\s+)", "", rest, flags=re.I)
+        chord = re.sub(r"\s+(key|keys)$", "", chord, flags=re.I).strip()
+        words = chord.replace("+", " ").split()
+        if not words or len(words) > 5:
+            return None
+        keys = parse_combo("+".join(words))
+        if keys is None:
+            return None
+        return Intent("press", keys=tuple(keys))
+
+    m = _CLICK.match(low)
+    if m:
+        word = m.group(1).replace("-", "").replace(" ", "")
+        if word == "doubleclick":
+            return Intent("click", count=2)
+        if word == "rightclick":
+            return Intent("click", button="right")
+        return Intent("click")
+
+    m = _REPEAT.match(low)
+    if m and last_scroll is not None and now is not None:
+        t, dx, dy = last_scroll
+        if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
+            return Intent("repeat", dx=dx, dy=dy, scale=0.5 if m.group(2) else 1.0)
+    return None
+
+
+def _scaled(v: int, k: float) -> int:
+    """`v` times `k`, at least one 40 px line, same direction."""
+    if not v:
+        return 0
+    return int(math.copysign(max(40, round(abs(v) * k)), v))
+
+
+def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | None = None) -> list[str]:
+    """Command lines for `intent` on a frame of `width` x `height` pixels.
+
+    `pointer` is the user's pointer in that frame's pixels, or None when it
+    is unknown or outside the frame. Scrolls land at the pointer when known
+    (the pointer then does not jump), else at the frame centre. A click
+    needs the pointer.
+    """
+    if width <= 0 or height <= 0:
+        raise InstantError("no screen frame yet")
+    if pointer is not None and not (0 <= pointer[0] < width and 0 <= pointer[1] < height):
+        pointer = None
+    x, y = pointer if pointer is not None else (width // 2, height // 2)
+    k = intent.kind
+    if k == "scroll":
+        return [f"scroll {x} {y} {intent.dx} {intent.dy}"]
+    if k == "repeat":
+        return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
+    if k == "press":
+        return ["press " + "+".join(intent.keys)]
+    if k == "type":
+        return ["type " + quote(intent.text)]
+    if k == "open":
+        return ["open " + quote(intent.text)]
+    if k == "click":
+        if pointer is None:
+            raise InstantError("Point at what to click, then hold the talk keys and say “click”: "
+                               "the pointer is not over the screen Skywan sees.")
+        if intent.count == 2:
+            return [f"double {x} {y}"]
+        return [f"click {x} {y}" + (" right" if intent.button == "right" else "")]
+    raise InstantError(f"unknown instant command {k!r}")
+
+
+def pointer_in_frame(gx: float, gy: float, frame, displays: dict) -> tuple[int, int] | None:
+    """Global Quartz point -> pixels of `frame`, or None when outside it.
+
+    A cropped frame (target-app capture) carries `region` [x, y, w, h] in
+    global points; a whole-display frame maps through its display's origin
+    and size from `session.create`.
+    """
+    if not (isinstance(gx, (int, float)) and isinstance(gy, (int, float)) and math.isfinite(gx) and math.isfinite(gy)):
+        return None
+    region = frame.meta.get("region")
+    if isinstance(region, list) and len(region) == 4 and all(isinstance(v, (int, float)) for v in region):
+        ox, oy, w_pt, h_pt = region
+    else:
+        d = displays.get(frame.meta.get("display"))
+        if not d:
+            return None
+        try:
+            ox, oy = float(d["origin"][0]), float(d["origin"][1])
+            w_pt, h_pt = float(d["width_pt"]), float(d["height_pt"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            return None
+    if not (w_pt > 0 and h_pt > 0):
+        return None
+    lx, ly = gx - ox, gy - oy
+    if not (0 <= lx < w_pt and 0 <= ly < h_pt):
+        return None
+    return int(lx * frame.width / w_pt), int(ly * frame.height / h_pt)

@@ -1,4 +1,4 @@
-"""The machine-readable protocol (protocol/freefall-protocol.v1.json) against
+"""The machine-readable protocol (protocol/skywan-protocol.v1.json) against
 the Python brain and the Swift client. No sockets, no models, no OS input.
 
 - the schema is valid and every example validates;
@@ -20,12 +20,12 @@ import pytest
 from jsonschema import Draft202012Validator
 from PIL import Image
 
-import freefall
-from freefall.config import Config
-from freefall.server import session as session_mod
-from freefall.server.session import HEADER, MODES, Session
+import skywan
+from skywan.config import Config
+from skywan.server import session as session_mod
+from skywan.server.session import HEADER, MODES, Session
 
-SPEC_NAME = "protocol/freefall-protocol.v1.json"
+SPEC_NAME = "protocol/skywan-protocol.v1.json"
 C2B, B2C = "client-to-brain", "brain-to-client"
 
 
@@ -40,7 +40,7 @@ ROOT = repo_root()
 SPEC = json.loads((ROOT / SPEC_NAME).read_text(encoding="utf-8"))
 DEFS = SPEC["$defs"]
 VALIDATOR = Draft202012Validator(SPEC)
-PKG = Path(freefall.__file__).resolve().parent
+PKG = Path(skywan.__file__).resolve().parent
 
 
 def events(direction: str) -> dict[str, str]:
@@ -253,7 +253,7 @@ def test_every_frame_of_a_fake_dry_run_session_validates():
 
 # ------------------------------------------------------------------ Swift client (static)
 def swift_source() -> str:
-    for rel in ("app/Sources/FreefallCore/Protocol.swift", "clients/macos/Sources/FreefallCore/Protocol.swift"):
+    for rel in ("app/Sources/SkywanCore/Protocol.swift", "clients/macos/Sources/SkywanCore/Protocol.swift"):
         if (ROOT / rel).is_file():
             return (ROOT / rel).read_text(encoding="utf-8")
     pytest.skip("Swift client not in this checkout")

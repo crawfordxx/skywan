@@ -4,13 +4,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from freefall.act import keys, windows
-from freefall.act.events import HeldState, plan_events
-from freefall.brain import prompt
-from freefall.capture import backends
-from freefall.commands import parse_line
-from freefall.decide.fake import FakeDecider
-from freefall.safety import gate
+from skywan.act import keys, windows
+from skywan.act.events import HeldState, plan_events
+from skywan.brain import prompt
+from skywan.capture import backends
+from skywan.commands import parse_line
+from skywan.decide.fake import FakeDecider
+from skywan.safety import gate
 
 
 @pytest.fixture(autouse=True)
@@ -75,10 +75,10 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
     from contextlib import nullcontext
 
     import mss
-    from freefall import cli
-    from freefall.act import backend
-    from freefall.capture import displays
-    from freefall.types import DisplayGeometry
+    from skywan import cli
+    from skywan.act import backend
+    from skywan.capture import displays
+    from skywan.types import DisplayGeometry
 
     display = DisplayGeometry(2, -1280, -80, 1280, 720, 1, False)
     regions = []
@@ -103,7 +103,7 @@ def test_cli_dry_run_on_secondary_monitor(monkeypatch, tmp_path, capsys):
 
 
 def test_windows_cannot_disable_live_hooks(monkeypatch, capsys):
-    from freefall import cli
+    from skywan import cli
 
     monkeypatch.setattr(cli, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(cli, "_run_async", lambda *_: pytest.fail("unexpected live input"))

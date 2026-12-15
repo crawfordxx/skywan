@@ -1,7 +1,7 @@
-//! Freefall client for Windows.
+//! Skywan client for Windows.
 //!
 //! The session, protocol, safety and privacy rules come from
-//! `freefall-client-core`. This crate adds the Windows backends:
+//! `skywan-client-core`. This crate adds the Windows backends:
 //!
 //! - capture: Windows.Graphics.Capture. Full screen: one monitor item.
 //!   Private mode: one item per top-level window of the bound process
@@ -16,9 +16,9 @@
 pub mod keys;
 pub mod uia;
 
-use freefall_client_core::backend::Backends;
+use skywan_client_core::backend::Backends;
 
-pub const CLIENT_NAME: &str = "freefall-windows/0.1";
+pub const CLIENT_NAME: &str = "skywan-windows/0.1";
 
 /// The Windows backends. Not built yet: the Windows client's first task.
 pub fn real_backends() -> Result<Backends, String> {

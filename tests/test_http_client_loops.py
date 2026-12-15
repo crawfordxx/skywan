@@ -9,7 +9,7 @@ import asyncio
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from freefall.providers._http import post_json
+from skywan.providers._http import post_json
 
 
 class _Handler(BaseHTTPRequestHandler):

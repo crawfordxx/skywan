@@ -3,10 +3,10 @@ import asyncio
 import json
 import math
 
-from freefall.audio import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
-from freefall.audio.sources import resample, wav_chunks
-from freefall.cli import build_parser, main
-from freefall.decide.fake import FakeDecider
+from skywan.audio import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
+from skywan.audio.sources import resample, wav_chunks
+from skywan.cli import build_parser, main
+from skywan.decide.fake import FakeDecider
 
 RATE = 16000
 
@@ -154,8 +154,8 @@ def test_voice_source_failure_is_reported_not_hung(monkeypatch):
 
     import pytest
 
-    from freefall import audio, cli
-    from freefall.config import Config
+    from skywan import audio, cli
+    from skywan.config import Config
 
     async def broken_mic(*_a, **_k):
         raise RuntimeError("live mic needs the voice extra")
@@ -179,8 +179,8 @@ def test_gemini_stt_mocked(monkeypatch):
 
     import httpx
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import Config
+    from skywan.audio import stt as stt_mod
+    from skywan.config import Config
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     seen = {}

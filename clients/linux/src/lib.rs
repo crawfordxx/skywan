@@ -1,7 +1,7 @@
-//! Freefall client for Linux.
+//! Skywan client for Linux.
 //!
 //! The session, protocol, safety and privacy rules come from
-//! `freefall-client-core`. This crate adds the Linux backends:
+//! `skywan-client-core`. This crate adds the Linux backends:
 //!
 //! - X11: full screen from the root window; Private mode composites only the
 //!   bound process's top-level windows (XComposite, `_NET_WM_PID` plus the
@@ -21,9 +21,9 @@ pub mod atspi;
 pub mod display;
 pub mod proc;
 
-use freefall_client_core::backend::Backends;
+use skywan_client_core::backend::Backends;
 
-pub const CLIENT_NAME: &str = "freefall-linux/0.1";
+pub const CLIENT_NAME: &str = "skywan-linux/0.1";
 
 /// The Linux backends. Not built yet: the Linux client's first task.
 pub fn real_backends() -> Result<Backends, String> {

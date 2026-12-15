@@ -1,9 +1,9 @@
 #!/bin/sh
-# Build Freefall.app and FixtureApp.app into app/build/.
+# Build Skywan.app and FixtureApp.app into app/build/.
 #
 #   scripts/bundle.sh                  release build, ad-hoc signature
-#   FREEFALL_CONFIG=debug scripts/bundle.sh debug build (faster, smaller disk use)
-#   FREEFALL_SIGN_ID="Developer ID Application: Name (TEAMID)" scripts/bundle.sh
+#   SKYWAN_CONFIG=debug scripts/bundle.sh debug build (faster, smaller disk use)
+#   SKYWAN_SIGN_ID="Developer ID Application: Name (TEAMID)" scripts/bundle.sh
 #                                      Developer ID signature with hardened runtime
 #                                      and a secure timestamp (ready to notarize)
 #
@@ -12,14 +12,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-CONFIG="${FREEFALL_CONFIG:-release}"
-SIGN_ID="${FREEFALL_SIGN_ID:-}"
+CONFIG="${SKYWAN_CONFIG:-release}"
+SIGN_ID="${SKYWAN_SIGN_ID:-}"
 OUT="build"
 
-echo "==> swift build -c $CONFIG (FreefallApp, FixtureApp, freefall-client)"
-swift build -c "$CONFIG" --product FreefallApp
+echo "==> swift build -c $CONFIG (SkywanApp, FixtureApp, skywan-client)"
+swift build -c "$CONFIG" --product SkywanApp
 swift build -c "$CONFIG" --product FixtureApp
-swift build -c "$CONFIG" --product freefall-client
+swift build -c "$CONFIG" --product skywan-client
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
 
 make_app() {
@@ -43,18 +43,18 @@ make_app() {
 }
 
 mkdir -p "$OUT"
-make_app "Freefall" FreefallApp Resources/Freefall-Info.plist Resources/Freefall.entitlements Resources/AppIcon.icns
+make_app "Skywan" SkywanApp Resources/Skywan-Info.plist Resources/Skywan.entitlements Resources/AppIcon.icns
 make_app "FixtureApp" FixtureApp Resources/FixtureApp-Info.plist Resources/FixtureApp.entitlements
 # Headless client next to the apps, same signature.
-cp "$BIN/freefall-client" "$OUT/freefall-client"
+cp "$BIN/skywan-client" "$OUT/skywan-client"
 if [ -n "$SIGN_ID" ]; then
-  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$OUT/freefall-client"
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$OUT/skywan-client"
 else
-  codesign --force --options runtime --sign - "$OUT/freefall-client"
+  codesign --force --options runtime --sign - "$OUT/skywan-client"
 fi
 
-plutil -lint "$OUT/Freefall.app/Contents/Info.plist" "$OUT/FixtureApp.app/Contents/Info.plist" >/dev/null
-echo "==> done: $OUT/Freefall.app $OUT/FixtureApp.app $OUT/freefall-client"
+plutil -lint "$OUT/Skywan.app/Contents/Info.plist" "$OUT/FixtureApp.app/Contents/Info.plist" >/dev/null
+echo "==> done: $OUT/Skywan.app $OUT/FixtureApp.app $OUT/skywan-client"
 if [ -z "$SIGN_ID" ]; then
-  echo "    ad-hoc signed; set FREEFALL_SIGN_ID to sign with a Developer ID (then notarize with xcrun notarytool)"
+  echo "    ad-hoc signed; set SKYWAN_SIGN_ID to sign with a Developer ID (then notarize with xcrun notarytool)"
 fi
