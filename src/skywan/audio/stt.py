@@ -3,14 +3,24 @@
   openai:<model>      OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>        any OpenAI-compatible transcription endpoint via base_urls
   gemini:<model>      Google Gemini generateContent with inline WAV audio
+  whisper:<model>     local Whisper CLI on this Mac (openai-whisper, mlx_whisper or
+                      whisper-cli), no key, no network once the model is cached;
+                      SKYWAN_WHISPER_CLI picks the binary, SKYWAN_WHISPER_LANGUAGE
+                      forces a language. Default model: small.
   fake:<text>         returns fixed text (tests)
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
+import os
+import re
+import shutil
+import tempfile
 import time
 import wave
+from pathlib import Path
 from typing import Protocol
 
 import httpx
@@ -123,10 +133,72 @@ class FakeSTT:
         return " ".join(words[:n])
 
 
+class WhisperCLI:
+    """Local Whisper through its command line: openai-whisper's `whisper`
+    (default when installed), `mlx_whisper` (Apple Silicon) or `whisper-cli`.
+    The WAV is written to a temp dir and the `.txt` next to it is read back.
+    No key; the model downloads once, then runs offline."""
+
+    def __init__(self, model: str, cli: str | None = None, language: str | None = None, timeout_s: float = 90):
+        self.model = model or "small"
+        self.cli = cli or os.environ.get("SKYWAN_WHISPER_CLI") or next(
+            (c for c in ("whisper", "mlx_whisper", "whisper-cli") if shutil.which(c)), "")
+        self.language = language or os.environ.get("SKYWAN_WHISPER_LANGUAGE") or None
+        self.timeout_s = timeout_s
+        self.name = f"whisper:{self.model}"
+        self.last_ms = 0.0
+        self.supports_partials = False  # a CLI call takes seconds; live partials would only compete for the CPU
+        if not self.cli:
+            raise RuntimeError("no local Whisper found: pip install openai-whisper (or mlx-whisper), or pick another --stt")
+
+    async def transcribe(self, pcm: bytes, rate: int) -> str:
+        t0 = time.perf_counter()
+        with tempfile.TemporaryDirectory(prefix="skywan-whisper-") as d:
+            wav = Path(d) / "audio.wav"
+            wav.write_bytes(pcm_to_wav(pcm, rate))
+            name = Path(self.cli).name
+            if name.startswith("whisper-cli") or name.startswith("whisper_cpp"):  # whisper.cpp: -m model -f wav -otxt -of prefix
+                cmd = [self.cli, "-m", self.model, "-f", str(wav), "-otxt", "-of", str(Path(d) / "audio")]
+                if self.language:
+                    cmd += ["-l", self.language]
+            elif name == "mlx_whisper":  # dash-style flags
+                cmd = [self.cli, str(wav), "--model", self.model, "--output-dir", d, "--output-format", "txt", "--verbose", "False"]
+                if self.language:
+                    cmd += ["--language", self.language]
+                if self.language in ("zh", "Chinese", "yue"):
+                    cmd += ["--initial-prompt", "以下是普通话的句子。"]
+            else:  # openai-whisper: underscore flags
+                cmd = [self.cli, str(wav), "--model", self.model, "--output_dir", d, "--output_format", "txt"]
+                if self.language:
+                    cmd += ["--language", self.language]
+                if self.language in ("zh", "Chinese", "yue"):
+                    cmd += ["--initial_prompt", "以下是普通话的句子。"]  # nudges simplified characters
+            env = dict(os.environ)
+            # httpx (model downloads) rejects "[::1]" in NO_PROXY; rewrite it.
+            for k in ("NO_PROXY", "no_proxy"):
+                if env.get(k):
+                    env[k] = re.sub(r"^\[([0-9A-Fa-f:]+)\]$", r"\1", env[k].strip())
+            proc = await asyncio.create_subprocess_exec(
+                *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, env=env
+            )
+            try:
+                _, err = await asyncio.wait_for(proc.communicate(), self.timeout_s)
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise RuntimeError(f"local Whisper timed out after {self.timeout_s:.0f} s")
+            self.last_ms = (time.perf_counter() - t0) * 1000
+            if proc.returncode != 0:
+                raise RuntimeError(f"local Whisper failed: {err.decode(errors='replace')[-200:]}")
+            out = Path(d) / "audio.txt"
+            return out.read_text(errors="replace").strip() if out.exists() else ""
+
+
 def make_stt(spec: str, config: Config) -> STT:
     vendor, model = split_spec(spec)
     if vendor == "fake":
         return FakeSTT(model)
+    if vendor == "whisper":
+        return WhisperCLI(model)
     if vendor in {"openai", "groq", "openai-compatible", "glm", "zhipu", "bigmodel"}:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
     if vendor == "gemini":

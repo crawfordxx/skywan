@@ -75,6 +75,14 @@ skywan run --live    --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --t
 | 宿主嵌入协议（设置套接字，Skydive 同款） | ✅ 0.3 | `skywan companion`，`protocol/skywan-companion-protocol.md`，含 Electron 宿主示例 |
 | Skydive 风格 UI（Blossom Dock 花瓣、玻璃 Composer、靛蓝渐变、新图标） | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
 | 只画不改的任务不再被 step_done 反复重做 | ✅ 0.3 | 墨迹在 App 帧之外，验证看不见；实测修复 |
+| 屏幕顶部输入框（⌃Space 轻点打开，按住仍为说话） | ✅ 0.4 | Skydive / ChatGPT 同款玻璃条，Enter 发送、Esc 关闭；菜单栏图标点击开合对话框 |
+| `skywan://composer / ask?text= / popover / stop / close` 深度链接 | ✅ 0.4 | 任何网页或 App 一键唤起 Skywan，见 [docs/embedding.md](docs/embedding.md) |
+| 自带 key：`skywan keys set glm`（Keychain，CLI 与 App 共用） | ✅ 0.4 | 智谱个人 key / Coding Plan 席位、OpenAI 等都可；环境变量优先 |
+| 连续语音会话 `--continuous`（VAD、唤醒词、打断、闲置退出） | ✅ 0.4 | 任意对话模型都能用；GLM 5.4 + 本地 Whisper 实测 |
+| 本地 Whisper 转写 `--stt whisper:small`（无 key、离线） | ✅ 0.4 | openai-whisper / mlx_whisper / whisper-cli；中文提示简化字 |
+| 远程控制另一台 Mac：`skywan remote pair` + `serve --pair` + token | ✅ 0.4 | 配对码 10 分钟、Bearer/`?token=`、错 token 401；SSH 隧道示例 |
+| 墨迹：platter 托盘 + selection 选中/复制/剪切/粘贴 | ✅ 0.4 | GLM 5.4 实测 `selection copy` → `selection paste` |
+| GitHub Actions：打 tag 自动构建并附上 Skywan.app | ✅ 0.4 | 可选 Developer ID 签名与公证 |
 | 实时语音 + 视频级屏幕流（WebRTC） | 🔜 0.4 | 对接 OpenAI Realtime / Gemini Live / 自建端点 |
 | 远程控制另一台 Mac | 🔜 0.5 | 配对码 + 分片流 |
 
@@ -112,6 +120,33 @@ circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear
 | 再来一次 / 多一点 / again | 15 秒内重复上一次滚动 |
 
 带"然后 / 再 / 并 / 之后"或 "and / then / to" 的句子是任务，照常交给模型。
+
+## 语音：按住说话，或连续会话
+
+```bash
+skywan keys set glm                            # 粘贴自己的智谱 key（Coding Plan 席位也可以），存 Keychain
+skywan run --voice --provider glm:glm-5.4 --stt whisper:small          # ⌃Space 按住说话（CLI 里是录到松开）
+skywan run --voice --continuous --wake skywan --stt whisper:small \
+  --provider glm:glm-5.4 --decider structured:glm:glm-5.4              # 麦克风常开：唤醒词、边说边做、说话即打断、闲置退出
+```
+
+连续会话里，即时指令（"向下滚动""打开 Safari"）不经过模型；其他话交给规划模型；你说"停 / stop / 等一下"就取消；`--idle-exit 120` 秒没人说话自动结束；Esc ×2 随时停止。本地 Whisper 转写不需要任何 key（`pip install openai-whisper`），GLM 的 `glm-asr` 需单独开通资源包。
+
+## 远程控制另一台 Mac
+
+```bash
+# Mac A（大脑）
+skywan remote pair          # 6 位配对码（10 分钟）、局域网 IP、skywan://pair?… 链接
+skywan serve --pair
+# Mac B（被控，屏幕流给 A，命令在 B 执行）
+skywan-client connect --brain ws://<A 的 IP>:8765 --token <token> --mode drive --drive-consent
+```
+
+公网请走 SSH 隧道或 Tailscale：`ssh -L 8765:127.0.0.1:8765 macA`，然后连 `ws://127.0.0.1:8765`（不需要 token）。详见 [docs/remote.md](docs/remote.md)。
+
+## 嵌进你的 App
+
+网页一行链接 `skywan://ask?text=打开%20Safari` 即可唤起；Electron / 原生壳用 companion 设置套接字协议（Skydive 同款）；callwan-ui 已有 `skywan-composer` 组件。见 [docs/embedding.md](docs/embedding.md)。
 
 ## 命令行
 
@@ -159,8 +194,7 @@ args = ["mcp"]
 
 ## 路线图
 
-- 0.4 实时语音 + 视频级屏幕流（WebRTC），Live 模式对接 OpenAI Realtime；多屏合成 + 缩略图
-- 0.5 远程控制另一台 Mac；录屏教学；签名公证的下载包
+- 0.5 WebRTC 全双工实时语音 + 视频级屏幕流（对接 OpenAI Realtime / Gemini Live）；多屏合成 + 缩略图；录屏教学
 
 ## 许可
 

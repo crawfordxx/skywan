@@ -28,3 +28,18 @@ Skydive parity, phase 1. Everything below was exercised live with GLM 5.4 (Codin
 - UI: Blossom dock tile (petals follow the voice level; thinking/working/paused/error/done states; off by default for the menu-bar app, Settings → General → "Show the Blossom in the Dock"), glass composer platter, pill mode switch, indigo→cyan palette, new app icon and wordmarks, GLM chip and the "Talk, it clicks. 你说话，它动手。" tagline in onboarding.
 - Brain: overlay-only tasks (ink, labels, points) finish without step_done, which could not see the overlay and made the planner redraw everything; mutating tasks are still verified. `remember`/`forget` are no-ops for the client and are acked like `say`.
 - Tests: 193 Swift tests, ~730 Python tests.
+
+## 0.4.0 — 2026-12-15
+
+Skydive parity, phase 2 — everything below was exercised live (GLM 5.4 via the Keychain key).
+
+- Top-of-screen composer (Skydive / ChatGPT style): a glass bar under the menu bar with the ask field, talk button, mode pill and the last reply; a tap of ⌃Space opens it (a hold still talks); Esc/Enter/clicking elsewhere closes; Settings for the tap and the bar offset; the menu-bar icon toggles the dialog.
+- `skywan://composer | close | popover | stop | ask?text=…` deep links, for web pages and hosts (docs/embedding.md; callwan-ui `skywan-composer` component).
+- Bring your own key: `skywan keys set|list|remove` stores API keys in the login Keychain (`ai.skywan.app`), shared with Skywan.app; `Config.api_key` falls back to it after the environment; doctor names the source. Tests never touch the real Keychain.
+- Continuous voice session: `skywan run --voice --continuous [--wake word] [--end-of-speech 0.8] [--idle-exit 120] [--barge-ack "好的"] [--no-tts]` — energy VAD with hangover, wake-word filtering, instant commands without the model, one task at a time with barge-in (speech pauses the task; the new utterance replaces it), stop words (停 / stop / wait), TTS replies cancelled by speech, idle exit (never while a transcription is in flight).
+- Local Whisper STT: `--stt whisper:small` (openai-whisper, mlx_whisper or whisper-cli; no key, offline once cached; partials off for CLI backends; simplified-Chinese nudge). GLM's `glm-asr` stays available for seats with the resource pack.
+- Remote control of another Mac: `skywan remote pair` (6-digit code for 10 min, LAN IP, `skywan://pair?…` link, `~/.skywan/remote.json` 0600 or `SKYWAN_DATA_DIR`), `skywan serve --pair` / `--token` (Bearer or `?token=` checked before the WebSocket upgrade, 401 otherwise; non-loopback binds need a token and print the unencrypted-WS warning), `skywan remote connect --url`, `skywan remote unpair`; `skywan-client connect --token`. docs/remote.md.
+- Ink: `platter X1 Y1 X2 Y2 [tint COLOR] [radius N] [id NAME]` (a soft tray under your drawings) and `selection X1 Y1 X2 Y2 | copy | cut | paste [X Y] | clear` (marching ants, clipboard of drawings, paste moves the top-left corner, unique ids). Both parsers agree; GLM 5.4 ran selection copy → paste live.
+- Planner prompt: `selection paste` semantics spelled out; `打开 Safari 浏览器` strips the app suffix.
+- Release workflow: a `v*` tag builds Skywan.app on a macOS runner and attaches it (plus FixtureApp and skywan-client) with SHA256SUMS; optional Developer ID signing and notarization via secrets.
+- Tests: 199 Swift tests, ~740 Python tests.

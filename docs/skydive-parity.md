@@ -83,15 +83,17 @@ Skywan 0.3 实现了同一套协议（`skywan companion`，见 `protocol/skywan-
 | AX 树感知 | `inspect` 元素树 | `#N` 元素表 | ✅ | 0.1 |
 | 多屏合成 + 缩略图 peek | ✅ | 部分 | 🔜 | 0.4 |
 | 墨迹：circle / arrow / highlight | ✅ | ✅ Guide 模式 | ✅ | 0.1 |
-| 墨迹：line / arc / polyline / rect / label(字体/SF Symbol) / erase id | ✅ Metal 动画 | – | ✅ 0.3（platter / selection 待 0.4） | 0.3 |
-| 全双工实时语音（打断） | WebRTC Opus | ⌃Space + STT；Live 预览 | 🔜 WebRTC | 0.4 |
+| 墨迹：line / arc / polyline / rect / label(字体/SF Symbol) / erase id / platter / selection copy-cut-paste | ✅ Metal 动画 | – | ✅ 0.3–0.4 | 0.4 |
+| 实时语音（打断、唤醒词、闲置退出） | WebRTC Opus 全双工 | ⌃Space + STT | ✅ `--continuous` 连续会话（VAD + 本地 Whisper，任意对话模型）；WebRTC 全双工 🔜 0.5 | 0.4 / 0.5 |
 | 安全审核 | Guardian 外部分类器 + confirm | 规则门 + 决策模型 + 倒计时 | ✅ 等价 | 0.1 |
 | 共享控制（用户动则暂停） | quiet period | ✅ 指针/键盘暂停 | ✅ | 0.1 |
 | 任务 / 检查点 / 恢复 | 服务端任务 + 加密历史 + resume | 本地任务列表 | 🔜 加密历史 | 0.3 |
 | 永久记忆（diff 行，词数预算） | ✅ | note | ✅ `remember`/`forget` + `Memory.apply_update` | 0.3 |
 | 录屏教学（movie instructions） | ✅ | – | 🔜 | 0.5 |
+| 自带 key（Keychain，CLI 与 App 共用） | ChatGPT 登录 | 仅环境变量 | ✅ `skywan keys set <vendor>` | 0.4 |
+| 多屏合成 + 缩略图 peek | ✅ | 部分 | 🔜 | 0.5 |
 | 宿主嵌入（侧栏 / 登录态 / 设置套接字） | ✅ | 仅把 codex CLI 当 provider | ✅ `skywan companion`（NDJSON，token，state/settings/stop/login/handoff） | 0.3 |
-| 远程控制另一台 Mac | ✅ 配对码 + MP4 分片 | – | 🔜 | 0.5 |
-| 液态玻璃 UI / Dock 花瓣波形 | macOS 26 | 伴随光标 | ✅ Blossom Dock 花瓣 + 玻璃 Composer（macOS 14+，无 26 专属 API） | 0.3 |
+| 远程控制另一台 Mac | ✅ 配对码 + MP4 分片 | – | ✅ `remote pair` + `serve --pair` + token（WebSocket，SSH 隧道加密） | 0.4 |
+| 液态玻璃 UI / Dock 花瓣波形 / 顶部 Composer | macOS 26 | 伴随光标 | ✅ Blossom Dock 花瓣 + 玻璃 Composer + 屏幕顶部输入框（⌃Space 轻点 / `skywan://composer`） | 0.3–0.4 |
 | MCP server / CLI / dry-run / Guide | – | ✅ | ✅ | 0.1 |
 | 费用 | ChatGPT Pro | 免费 + 模型费 | 同 Freefall | – |

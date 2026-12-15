@@ -55,9 +55,16 @@ struct OverlayRootView: View {
         let tip = local(pose.tip)
         let center = CGPoint(x: tip.x + Theme.Buddy.tipToCenter.width, y: tip.y + Theme.Buddy.tipToCenter.height)
         let onThisScreen = CGRect(origin: .zero, size: size).insetBy(dx: -60, dy: -60).contains(tip)
+        let ants = model.ink.filter { $0.shape == "ants" }
+        let drawings = model.ink.filter { $0.shape != "ants" }
         ZStack(alignment: .topLeading) {
             Color.clear
-            if !model.ink.isEmpty { InkLayer(inks: model.ink, origin: origin, time: pose.time) }
+            if !drawings.isEmpty { InkLayer(inks: drawings, origin: origin, time: pose.time) }
+            if !ants.isEmpty {
+                AntsLayer(inks: ants, origin: origin, time: pose.time)
+                    .frame(width: size.width, height: size.height)
+                    .allowsHitTesting(false)
+            }
             if !pose.trail.isEmpty && !Theme.Motion.reduce {
                 Canvas { ctx, _ in
                     for d in pose.trail {
@@ -126,74 +133,95 @@ extension InkColor {
 /// (`points`), `rect`, `circle` with an optional `fill`, and `label` lines as
 /// `text` or an SF Symbol (`symbol`). `width`/`size` are points; nil keeps the
 /// shape's own default. Every drawing carries the `inkID` the line named, so
-/// `erase id NAME` can take it back.
+/// `erase id NAME` can take it back. A `platter` (translucent `fill`, `tint`
+/// hairline, corner `radius`) is drawn first, under every stroke, so what was
+/// drawn over it stays readable.
 struct InkLayer: View {
     let inks: [BuddyModel.Ink]
     let origin: CGPoint
     let time: Double
 
+    /// Platters first, then the rest in the order drawn: a tray goes under
+    /// the strokes made over it, whatever order the lines came in.
+    static func drawOrder(_ inks: [BuddyModel.Ink]) -> [BuddyModel.Ink] {
+        inks.filter { $0.shape == "platter" } + inks.filter { $0.shape != "platter" }
+    }
+
     var body: some View {
         Canvas { ctx, size in
-            for ink in inks {
-                var c = ctx
-                c.opacity = ink.opacity(at: time)
-                let r = ink.rect.offsetBy(dx: -origin.x, dy: -origin.y)
-                let textLike = ["label", "text", "symbol"].contains(ink.shape)
-                if let clip = ink.clip, !textLike {
-                    var p = Path()
-                    for w in clip { p.addRect(w.offsetBy(dx: -origin.x, dy: -origin.y)) }
-                    c.clip(to: p)
-                }
-                switch ink.shape {
-                case "circle":
-                    let p = Path(ellipseIn: r)
-                    if let fill = ink.fill { c.fill(p, with: .color(fill)) }
-                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
-                case "highlight":
-                    let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
-                    c.fill(p, with: .color(ink.color.opacity(0.14)))
-                    c.stroke(p, with: .color(ink.color), lineWidth: 2.5)
-                case "arrow":
-                    guard let e = ink.end else { continue }
-                    Self.arrow(&c, from: r.origin, to: CGPoint(x: e.x - origin.x, y: e.y - origin.y), color: ink.color)
-                case "label":
-                    Self.label(&c, ink.text ?? "", near: r, size: size, color: ink.color)
-                case "line":
-                    guard let e = ink.end else { continue }
-                    var p = Path()
-                    p.move(to: r.origin)
-                    p.addLine(to: CGPoint(x: e.x - origin.x, y: e.y - origin.y))
-                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
-                case "arc":
-                    guard let s = ink.start, let e = ink.endAngle else { continue }
-                    var p = Path()
-                    p.addArc(center: CGPoint(x: r.midX, y: r.midY), radius: min(r.width, r.height) / 2,
-                             startAngle: .degrees(Double(s)), endAngle: .degrees(Double(e)), clockwise: true)
-                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
-                case "polyline":
-                    guard let pts = ink.points, pts.count >= 2 else { continue }
-                    var p = Path()
-                    p.move(to: CGPoint(x: pts[0].x - origin.x, y: pts[0].y - origin.y))
-                    for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.x - origin.x, y: q.y - origin.y)) }
-                    if pts.first == pts.last { p.closeSubpath() }
-                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
-                case "rect":
-                    let p = Path(r)
-                    if let fill = ink.fill { c.fill(p, with: .color(fill)) }
-                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
-                case "text":
-                    Self.text(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 14, color: ink.color)
-                case "symbol":
-                    // `[sf:name]`: the grammar's symbol token, drawn tinted.
-                    let name = String((ink.text ?? "").dropFirst(4).dropLast())
-                    Self.symbol(&c, name, at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 28, color: ink.color)
-                default:  // rect (inspect)
-                    c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
-                             style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                }
-            }
+            for ink in Self.drawOrder(inks) { draw(&ctx, ink, size: size) }
         }
         .allowsHitTesting(false)
+    }
+
+    func draw(_ ctx: inout GraphicsContext, _ ink: BuddyModel.Ink, size: CGSize) {
+        var c = ctx
+        c.opacity = ink.opacity(at: time)
+        // Not standardized: a line's or arrow's rect runs origin -> `end` and may have a negative size.
+        let r = ink.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+        let textLike = ["label", "text", "symbol"].contains(ink.shape)
+        if let clip = ink.clip, !textLike {
+            var p = Path()
+            for w in clip { p.addRect(w.offsetBy(dx: -origin.x, dy: -origin.y)) }
+            c.clip(to: p)
+        }
+        switch ink.shape {
+        case "circle":
+            let p = Path(ellipseIn: r)
+            if let fill = ink.fill { c.fill(p, with: .color(fill)) }
+            c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+        case "platter":
+            // A soft tray: the session already faded the fill (0.18, or an
+            // explicit #RRGGBBAA alpha times 0.6); the hairline is the tint at
+            // half. The radius never exceeds half the short side.
+            let radius = min(ink.radius ?? 12, min(max(r.width, 0), max(r.height, 0)) / 2)
+            let p = Path(roundedRect: r, cornerRadius: max(0, radius))
+            if let fill = ink.fill { c.fill(p, with: .color(fill)) }
+            c.stroke(p, with: .color((ink.tint ?? ink.color).opacity(0.5)), style: StrokeStyle(lineWidth: 1))
+        case "highlight":
+            let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
+            c.fill(p, with: .color(ink.color.opacity(0.14)))
+            c.stroke(p, with: .color(ink.color), lineWidth: 2.5)
+        case "arrow":
+            guard let e = ink.end else { return }
+            Self.arrow(&c, from: r.origin, to: CGPoint(x: e.x - origin.x, y: e.y - origin.y), color: ink.color)
+        case "label":
+            Self.label(&c, ink.text ?? "", near: r, size: size, color: ink.color)
+        case "line":
+            guard let e = ink.end else { return }
+            var p = Path()
+            p.move(to: r.origin)
+            p.addLine(to: CGPoint(x: e.x - origin.x, y: e.y - origin.y))
+            c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+        case "arc":
+            guard let s = ink.start, let e = ink.endAngle else { return }
+            var p = Path()
+            p.addArc(center: CGPoint(x: r.midX, y: r.midY), radius: min(r.width, r.height) / 2,
+                     startAngle: .degrees(Double(s)), endAngle: .degrees(Double(e)), clockwise: true)
+            c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+        case "polyline":
+            guard let pts = ink.points, pts.count >= 2 else { return }
+            var p = Path()
+            p.move(to: CGPoint(x: pts[0].x - origin.x, y: pts[0].y - origin.y))
+            for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.x - origin.x, y: q.y - origin.y)) }
+            if pts.first == pts.last { p.closeSubpath() }
+            c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+        case "rect":
+            let p = Path(r)
+            if let fill = ink.fill { c.fill(p, with: .color(fill)) }
+            c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+        case "text":
+            Self.text(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 14, color: ink.color)
+        case "symbol":
+            // `[sf:name]`: the grammar's symbol token, drawn tinted.
+            let name = String((ink.text ?? "").dropFirst(4).dropLast())
+            Self.symbol(&c, name, at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 28, color: ink.color)
+        case "ants":
+            break  // marching ants are a CAShapeLayer (AntsLayer), not drawn here
+        default:  // rect (inspect)
+            c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
+                     style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+        }
     }
 
     /// The line's `width N` (points), else the shape's own default.
@@ -262,6 +290,74 @@ struct InkLayer: View {
         let box = CGRect(x: x, y: y, width: w, height: h)
         c.fill(Path(roundedRect: box, cornerRadius: h / 2), with: .color(color))
         c.draw(t, in: box.insetBy(dx: 10, dy: 5))
+    }
+}
+
+/// Marching ants around a selection (`selection X1 Y1 X2 Y2`): one
+/// CAShapeLayer per `ants` ink, its dash offset marched by Core Animation
+/// (still under Reduce Motion). Each frame brings the ink's rect and fade,
+/// and a layer goes when its ink does.
+struct AntsLayer: NSViewRepresentable {
+    let inks: [BuddyModel.Ink]
+    let origin: CGPoint
+    let time: Double
+
+    /// A layer that knows which ink it draws.
+    final class AntsShapeLayer: CAShapeLayer {
+        var inkID: UUID?
+    }
+
+    /// Layer-hosting and flipped, so a sublayer's frame uses top-left origin like the ink.
+    final class HostView: NSView {
+        var layers: [UUID: AntsShapeLayer] = [:]
+        override var isFlipped: Bool { true }
+    }
+
+    func makeNSView(context: Context) -> HostView {
+        let v = HostView()
+        v.layer = CALayer()
+        v.wantsLayer = true
+        return v
+    }
+
+    func updateNSView(_ v: HostView, context: Context) {
+        var live: Set<UUID> = []
+        for ink in inks {
+            live.insert(ink.id)
+            let l: AntsShapeLayer
+            if let have = v.layers[ink.id] {
+                l = have
+            } else {
+                l = AntsShapeLayer()
+                l.inkID = ink.id
+                l.fillColor = nil
+                l.strokeColor = NSColor(Theme.Palette.canopy).cgColor
+                l.lineWidth = 1.5
+                l.lineCap = .round
+                l.lineDashPattern = [5, 4]
+                v.layer?.addSublayer(l)
+                v.layers[ink.id] = l
+                if !Theme.Motion.reduce {
+                    let march = CABasicAnimation(keyPath: "lineDashOffset")
+                    march.fromValue = 0
+                    march.toValue = -9  // one dash period (5 + 4) per half second
+                    march.duration = 0.5
+                    march.repeatCount = .infinity
+                    l.add(march, forKey: "ants")
+                }
+            }
+            let r = ink.rect.standardized.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -3, dy: -3)
+            if l.frame != r {
+                l.frame = r
+                l.path = CGPath(roundedRect: CGRect(origin: .zero, size: r.size), cornerWidth: 4, cornerHeight: 4, transform: nil)
+            }
+            let opacity = Float(ink.opacity(at: time))
+            if l.opacity != opacity { l.opacity = opacity }
+        }
+        for (id, l) in v.layers where !live.contains(id) {
+            l.removeFromSuperlayer()
+            v.layers[id] = nil
+        }
     }
 }
 

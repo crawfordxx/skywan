@@ -70,7 +70,12 @@ public final class BuddyModel: ObservableObject {
     /// `start`/`endAngle` in degrees clockwise from 3 o'clock), polyline
     /// (`points`, global), rect (two corners), text (a `label` line: `size`
     /// font size) and symbol (`text` is `[sf:name]`). `fill`, `width` and
-    /// `inkID` come from the line's options.
+    /// `inkID` come from the line's options; a platter carries its `tint`
+    /// (the hairline colour), its translucent `fill` and corner `radius`.
+    /// `command` is the grammar line that drew it (screenshot pixels), so
+    /// the `selection` tools can copy and re-draw it; a Guide point label, an
+    /// inspect outline and the `ants` of a selection have none and are never
+    /// selected.
     public struct Ink: Identifiable, Equatable {
         public var id = UUID()
         public var shape: String
@@ -94,15 +99,45 @@ public final class BuddyModel: ObservableObject {
         public var endAngle: Int? = nil
         /// `id NAME` on the line; `erase id NAME` removes it.
         public var inkID: String? = nil
+        /// `platter X1 Y1 X2 Y2`: the tint colour as written (alpha included).
+        public var tint: Color? = nil
+        /// `platter`: corner radius in points (the session converts the
+        /// line's pixels, 24 by default).
+        public var radius: CGFloat? = nil
+        /// The grammar line this was drawn from, in screenshot pixels; nil
+        /// for drawings that did not come from an ink line.
+        public var command: String? = nil
 
         public func opacity(at t: Double) -> Double {
             guard fade > 0 else { return t < until ? 1 : 0 }
             return max(0, min(1, (until - t) / fade))
         }
+
+        /// Where the drawing is anchored, global points: its first point (a
+        /// line's or arrow's start, a rect's or platter's top-left corner, a
+        /// label's point), a circle's or arc's centre. `selection X1 Y1 X2 Y2`
+        /// tests this.
+        public var anchor: CGPoint {
+            switch shape {
+            case "circle", "arc": return CGPoint(x: rect.midX, y: rect.midY)
+            default: return rect.origin
+            }
+        }
+
+        /// The smallest rect holding the whole drawing, global points (an
+        /// arrow, a line or a polyline reaches to its last point).
+        public var bounds: CGRect {
+            var r = rect.standardized
+            if let e = end { r = r.union(CGRect(origin: e, size: .zero)) }
+            if let pts = points { for p in pts { r = r.union(CGRect(origin: p, size: .zero)) } }
+            return r
+        }
     }
 
     /// How long Guide ink and points stay up (seconds), fading at the end.
     public static let guideInkSeconds = 6.0
+    /// How long the marching ants around a selection stay up (seconds), fading at the end.
+    public static let selectionSeconds = 10.0
 
     @Published public var state: BuddyState = .idle
     @Published public var labelText: String = ""
@@ -202,12 +237,78 @@ public final class BuddyModel: ObservableObject {
     public func clearInk() {
         if !ink.isEmpty { ink.removeAll() }
         holdUntil = nil
+        selectedInkIDs = []
     }
 
     /// `erase id NAME`: only the drawings made with that id go; the
     /// companion's hold (a Guide point) stays.
     public func erase(inkID: String) {
         ink.removeAll { $0.inkID == inkID }
+    }
+
+    // MARK: - Selection (the `selection` lines)
+
+    /// One drawing on the clipboard: its grammar line (screenshot pixels) and
+    /// where it sits (global points), so `selection paste X Y` can move the
+    /// whole union.
+    public struct ClipboardItem: Equatable {
+        public var command: String
+        public var bounds: CGRect
+    }
+
+    /// The drawings inside the last `selection X1 Y1 X2 Y2`, by their `id`;
+    /// they go with `selection clear`, `clear`, or when they fade.
+    public var selectedInkIDs: Set<UUID> = []
+
+    /// What `selection copy` or `selection cut` took, for `selection paste`.
+    public private(set) var clipboard: [ClipboardItem] = []
+
+    /// The drawings a selection can take: those drawn from an ink line.
+    public var selectableInk: [Ink] { ink.filter { $0.command != nil } }
+
+    /// The selected drawings still on the overlay.
+    public var selectedInk: [Ink] { selectableInk.filter { selectedInkIDs.contains($0.id) } }
+
+    /// The smallest rect around the selected drawings (global points), nil when none.
+    public var selectionBounds: CGRect? {
+        var r: CGRect?
+        for i in selectedInk { r = r.map { $0.union(i.bounds) } ?? i.bounds }
+        return r
+    }
+
+    /// `selection X1 Y1 X2 Y2`: every drawing whose anchor lies in `rect`
+    /// (global points) is selected; returns how many.
+    @discardableResult
+    public func select(rect: CGRect) -> Int {
+        let hits = selectableInk.filter { rect.contains($0.anchor) }
+        selectedInkIDs = Set(hits.map(\.id))
+        return hits.count
+    }
+
+    /// `selection copy`: the selected drawings' lines go to the clipboard
+    /// (unchanged when nothing is selected); returns how many.
+    @discardableResult
+    public func selectionCopy() -> Int {
+        let hits = selectedInk
+        guard !hits.isEmpty else { return 0 }
+        clipboard = hits.map { ClipboardItem(command: $0.command ?? "", bounds: $0.bounds) }
+        return hits.count
+    }
+
+    /// `selection cut`: copy, then the selected drawings and the ants go;
+    /// returns how many.
+    @discardableResult
+    public func selectionCut() -> Int {
+        let n = selectionCopy()
+        ink.removeAll { selectedInkIDs.contains($0.id) }
+        selectionClear()
+        return n
+    }
+
+    /// `selection clear`: drop the selection and its ants; the clipboard stays.
+    public func selectionClear() {
+        selectedInkIDs = []
+        ink.removeAll { $0.shape == "ants" }
     }
 
     /// While set and in the future, the companion stays where it landed

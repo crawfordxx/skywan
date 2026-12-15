@@ -494,6 +494,23 @@ public enum Skywan {
     public static let eventTag: Int64 = 0x05C7_D1FE
     public static let defaultBrainURL = "ws://127.0.0.1:8765/v1/session"
     public static let capabilities = ["ax.query", "ax.elements", "live", "voice.out"]
+    /// The brain's WebSocket endpoint from what the user typed: `--brain
+    /// ws://host:port` gains `/v1/session`; an address that already contains
+    /// `/v1/` is kept. `token` (another Mac's `skywan remote pair`) is sent as
+    /// `?token=`, which the brain checks on the upgrade (401 without it).
+    public static func brainURL(_ value: String, token: String? = nil) -> URL? {
+        var text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.contains("/v1/") {
+            while text.hasSuffix("/") { text.removeLast() }
+            text += "/v1/session"
+        }
+        guard var parts = URLComponents(string: text), let scheme = parts.scheme?.lowercased(),
+              ["ws", "wss"].contains(scheme), let host = parts.host, !host.isEmpty else { return nil }
+        if let token, !token.isEmpty {
+            parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "token", value: token)]
+        }
+        return parts.url
+    }
     /// The push-to-talk shortcut (hold to talk, let go to send), as shown in
     /// the menu-bar popover, onboarding and Settings. Registered in
     /// SkywanApp/main.swift as Control + Space.

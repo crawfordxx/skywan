@@ -43,6 +43,8 @@ polyline X1 Y1 X2 Y2 X3 Y3 ... [COLOR] [stroke COLOR] [width N] [id NAME]     (2
 rect X1 Y1 X2 Y2 [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
 label X Y "text" [COLOR] [size N] [id NAME]     (max 80 chars; the whole text "[sf:star.fill]" draws an SF Symbol)
 erase [id NAME]          (one drawing by its id, or every drawing)
+platter X1 Y1 X2 Y2 [tint COLOR] [radius N] [id NAME]   (a soft tray behind your drawings)
+selection X1 Y1 X2 Y2 | selection copy | selection cut | selection paste X Y (the copied drawings' top-left corner lands at X Y; no X Y: in place) | selection clear   (edit your own drawings)
 COLOR: red orange yellow green blue purple pink white black gray, or #RRGGBB / #RRGGBBAA
 
 How to work:
@@ -118,6 +120,8 @@ polyline X1 Y1 X2 Y2 X3 Y3 ... [COLOR] [stroke COLOR] [width N] [id NAME]     (2
 rect X1 Y1 X2 Y2 [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
 label X Y "text" [COLOR] [size N] [id NAME]     (max 80 chars; the whole text "[sf:star.fill]" draws an SF Symbol)
 erase [id NAME]          (one drawing by its id, or every drawing)
+platter X1 Y1 X2 Y2 [tint COLOR] [radius N] [id NAME]   (a soft tray behind your drawings)
+selection X1 Y1 X2 Y2 | selection copy | selection cut | selection paste X Y (the copied drawings' top-left corner lands at X Y; no X Y: in place) | selection clear   (edit your own drawings)
 COLOR: red orange yellow green blue purple pink white black gray, or #RRGGBB / #RRGGBBAA
 clear                     (erase your drawings)
 inspect X Y W H           (zoom into a region; you get it next turn, then answer)

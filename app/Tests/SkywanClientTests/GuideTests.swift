@@ -164,6 +164,159 @@ final class FakeSink: PCMSink {
         #expect(el == GuideMark(kind: "point", point: CGPoint(x: 240, y: 110), rect: area, label: "Search"))
         #expect(ClientSession.mark(for: .clearInk, mapping: nil)?.kind == "clear")
         #expect(ClientSession.mark(for: .click(x: 1, y: 1, button: .left, count: 1), mapping: m) == nil)
+        // A platter's rect is mapped like a rect's; its tint and radius ride in the style.
+        let tray = ClientSession.mark(for: .platter(x1: 0, y1: 0, x2: 999, y2: 499, style: InkStyle(id: "tray", tint: InkColor("blue"), radius: 30)), mapping: m)
+        #expect(tray?.kind == "platter" && near(tray?.rect, CGRect(x: 100.3, y: 50.3, width: 499.5, height: 249.5)))
+        #expect(tray?.style == InkStyle(id: "tray", tint: InkColor("blue"), radius: 30))
+        #expect(ClientSession.mark(for: .platter(x1: 0, y1: 0, x2: 999, y2: 499, style: .plain), mapping: m)?.style == nil)
+        #expect(ClientSession.mark(for: .platter(x1: 0, y1: 0, x2: 9, y2: 9, style: .plain), mapping: nil) == nil)
+        // The selection tools: the rectangle and `paste X Y` are placed; the rest need no mapping.
+        let sel = ClientSession.mark(for: .selectionRect(x1: 0, y1: 0, x2: 999, y2: 499), mapping: m)
+        #expect(sel?.kind == "selection" && near(sel?.rect, CGRect(x: 100.3, y: 50.3, width: 499.5, height: 249.5)))
+        #expect(ClientSession.mark(for: .selectionRect(x1: 0, y1: 0, x2: 9, y2: 9), mapping: nil) == nil)
+        #expect(ClientSession.mark(for: .selectionCopy, mapping: nil) == GuideMark(kind: "selection copy"))
+        #expect(ClientSession.mark(for: .selectionCut, mapping: nil) == GuideMark(kind: "selection cut"))
+        #expect(ClientSession.mark(for: .selectionClear, mapping: nil) == GuideMark(kind: "selection clear"))
+        #expect(ClientSession.mark(for: .selectionPaste(x: 500, y: 250), mapping: m)
+                == GuideMark(kind: "selection paste", point: CGPoint(x: 350.3, y: 175.3), rect: CGRect(x: 350.3, y: 175.3, width: 0, height: 0)))
+        #expect(ClientSession.mark(for: .selectionPaste(x: nil, y: nil), mapping: nil) == GuideMark(kind: "selection paste"))
+        #expect(ClientSession.mark(for: .selectionPaste(x: 500, y: 250), mapping: nil) == nil)
+    }
+
+    /// `platter`: drawn with its tint (faded for the fill, whole for the
+    /// hairline), its radius in points, under every other drawing.
+    @MainActor @Test func platterDrawsUnderTheShapesWithItsTint() {
+        let model = BuddyModel()
+        let s = ClientSession(config: SessionConfig(), overlay: OverlayController(model: model))
+        let ok = ExecOutcome(ok: true, via: "overlay")
+        var marks: [GuideMark] = []
+        s.events.guide = { marks.append($0) }
+        s.show(.platter(x1: 0, y1: 0, x2: 999, y2: 499, style: InkStyle(id: "tray", tint: InkColor("blue"), radius: 24)), mapping: m, outcome: ok)
+        s.show(.circle(x: 500, y: 250, r: 100, style: .plain), mapping: m, outcome: ok)
+        s.show(.platter(x1: 0, y1: 0, x2: 100, y2: 100, style: InkStyle(tint: InkColor(0x112233, alpha: 0.5))), mapping: m, outcome: ok)
+        #expect(marks.map(\.kind) == ["platter", "circle", "platter"])
+        #expect(model.ink.map(\.shape) == ["platter", "circle", "platter"])  // kept in line order
+        // Both trays go under the circle, whatever order the lines came in.
+        #expect(InkLayer.drawOrder(model.ink).map(\.shape) == ["platter", "platter", "circle"])
+        #expect(InkLayer.drawOrder([model.ink[1], model.ink[2]]).map(\.shape) == ["platter", "circle"] && InkLayer.drawOrder([]).isEmpty)
+        let tray = model.ink[0]
+        let blue = InkColor("blue")!.color
+        // The theme's colour stays in `color` (the platter does not use it); the tint goes whole for the hairline, faded for the fill.
+        #expect(tray.tint == blue && tray.fill == blue.opacity(0.18) && tray.color == Theme.Palette.canopy && tray.width == nil)
+        #expect(tray.radius == 12 && tray.inkID == "tray")  // radius 24 px = 12 pt at 2 px/pt
+        #expect(tray.command == "platter 0 0 999 499 tint blue radius 24 id tray")
+        // A #RRGGBBAA tint: the fill is its alpha times 0.6; the tint goes whole, for the hairline. No radius written: 24 px.
+        let faded = model.ink[2]
+        let half = InkColor(0x112233, alpha: 0.5)
+        #expect(faded.fill == half.color.opacity(0.6) && faded.tint == half.color && faded.radius == 12 && faded.inkID == nil)
+        #expect(faded.command == "platter 0 0 100 100 tint #11223380")
+        #expect(model.ink[1].tint == nil && model.ink[1].radius == nil && model.ink[1].fill == nil && model.ink[1].command == "circle 500 250 100")
+        // The ink still goes with `erase id NAME` and `clear`, like every drawing.
+        s.show(.eraseInk(id: "tray"), mapping: m, outcome: ok)
+        #expect(model.ink.map(\.shape) == ["circle", "platter"])
+        s.show(.clearInk, mapping: m, outcome: ok)
+        #expect(model.ink.isEmpty)
+    }
+
+    /// `selection X1 Y1 X2 Y2` takes every drawing whose anchor (first point,
+    /// a circle's centre) lies inside and shows ants around their union;
+    /// `copy` keeps their lines, `cut` also erases them, `paste [X Y]` re-draws
+    /// them moved with fresh `-2`, `-3`... ids, `clear` drops the selection.
+    @MainActor @Test func selectionFindsCopiesCutsAndPastesDrawings() {
+        func near(_ a: CGRect?, _ b: CGRect) -> Bool {
+            guard let a else { return false }
+            return abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01
+        }
+        let model = BuddyModel()
+        let s = ClientSession(config: SessionConfig(), overlay: OverlayController(model: model))
+        let ok = ExecOutcome(ok: true, via: "overlay")
+        var marks: [GuideMark] = []
+        s.events.guide = { marks.append($0) }
+        // In screenshot pixels (2 px per pt): a circle, a line, a label, a platter, and a Guide point label (no line).
+        s.show(.circle(x: 200, y: 100, r: 40, style: InkStyle(id: "c")), mapping: m, outcome: ok)
+        s.show(.line(x1: 400, y1: 400, x2: 600, y2: 600, style: InkStyle(id: "l")), mapping: m, outcome: ok)
+        s.show(.label(x: 800, y: 200, text: "Hi", style: .plain), mapping: m, outcome: ok)
+        s.show(.platter(x1: 40, y1: 40, x2: 200, y2: 160, style: InkStyle(id: "t", tint: InkColor("yellow"))), mapping: m, outcome: ok)
+        s.show(.pointAt(x: 10, y: 10, label: "Guide point"), mapping: m, outcome: ok)
+        #expect(model.ink.count == 5)
+        let circle = model.ink[0], line = model.ink[1], label = model.ink[2], platter = model.ink[3]
+        // Anchors in global points: centre (200.3, 100.3); start (300.3, 250.3); point (500.3, 150.3); corner (120.3, 70.3).
+        #expect(circle.anchor == CGPoint(x: 200.3, y: 100.3) && line.anchor == CGPoint(x: 300.3, y: 250.3)
+                && label.anchor == CGPoint(x: 500.3, y: 150.3) && platter.anchor == CGPoint(x: 120.3, y: 70.3))
+        #expect(near(line.bounds, CGRect(x: 300.3, y: 250.3, width: 100, height: 49.5)) && near(platter.bounds, platter.rect))
+        // The rectangle 0 0 300 200 px (global 100.3,50.3 -> 250.3,150.3) holds the circle's centre and the
+        // platter's corner; the line, the label and the Guide point label (no line) stay out.
+        #expect(model.select(rect: CGRect(x: 100.3, y: 50.3, width: 150, height: 100)) == 2)
+        #expect(model.selectedInkIDs == Set([circle.id, platter.id]) && model.selectedInk.map(\.inkID) == ["c", "t"])
+        #expect(near(model.selectionBounds, CGRect(x: 120.3, y: 70.3, width: 100, height: 60)))  // the union of both
+        // A circle is taken by its centre, a line by its start: edges and ends do not count.
+        #expect(model.select(rect: CGRect(x: 180, y: 80, width: 15, height: 10)) == 0)  // the circle's rim only
+        #expect(model.select(rect: CGRect(x: 390, y: 290, width: 20, height: 15)) == 0)  // the line's end only
+        // Through the session: ants go around the union, exactly as long as the selected drawings stay (at most ten seconds).
+        s.show(.selectionRect(x1: 0, y1: 0, x2: 300, y2: 200), mapping: m, outcome: ok)
+        #expect(model.selectedInk.map(\.inkID) == ["c", "t"] && marks.last?.kind == "selection")
+        let ants = model.ink.last
+        #expect(ants?.shape == "ants" && near(ants?.rect, CGRect(x: 120.3, y: 70.3, width: 100, height: 60)))
+        #expect(ants?.until == platter.until && (ants?.until ?? 0) > BuddyModel.now + 5 && (ants?.until ?? 0) <= BuddyModel.now + BuddyModel.selectionSeconds)
+        #expect(ants?.command == nil)
+        // Copy: their lines (in pixels) and places go to the clipboard; nothing moves or goes.
+        s.show(.selectionCopy, mapping: m, outcome: ok)
+        #expect(model.clipboard.map(\.command) == ["circle 200 100 40 id c", "platter 40 40 200 160 tint yellow id t"])
+        #expect(near(model.clipboard[0].bounds, circle.bounds) && near(model.clipboard[1].bounds, platter.bounds))
+        #expect(model.ink.count == 6 && model.selectedInk.count == 2)
+        // Paste at 540 240: the union's top-left (40,40 px) lands there, so every drawing moves by 500,200
+        // pixels and each id gets the first free -2 suffix.
+        s.show(.selectionPaste(x: 540, y: 240), mapping: m, outcome: ok)
+        #expect(model.ink.count == 8 && marks.suffix(2).map(\.kind) == ["circle", "platter"])
+        #expect(model.ink[6].command == "circle 700 300 40 id c-2" && model.ink[6].inkID == "c-2")
+        #expect(near(model.ink[6].rect, CGRect(x: 430.3, y: 180.3, width: 40, height: 40)))
+        #expect(model.ink[7].command == "platter 540 240 700 360 tint yellow id t-2" && model.ink[7].inkID == "t-2")
+        #expect(near(model.ink[7].rect, CGRect(x: 370.3, y: 170.3, width: 80, height: 60)))
+        // Paste without a point: where they were, with the next free suffixes.
+        s.show(.selectionPaste(x: nil, y: nil), mapping: m, outcome: ok)
+        #expect(model.ink.count == 10)
+        #expect(model.ink[8].command == "circle 200 100 40 id c-3" && model.ink[9].command == "platter 40 40 200 160 tint yellow id t-3")
+        #expect(near(model.ink[8].rect, circle.rect))
+        // Cut: the selected originals and the ants go; the copies stay, and so does the clipboard.
+        s.show(.selectionCut, mapping: m, outcome: ok)
+        #expect(model.selectedInk.isEmpty && model.selectedInkIDs.isEmpty && !model.ink.contains { $0.shape == "ants" })
+        #expect(model.ink.map(\.inkID) == ["l", nil, nil, "c-2", "t-2", "c-3", "t-3"])
+        #expect(model.clipboard.count == 2)
+        // Clear: only the selection and its ants go (the whole display takes every drawing with a line: 6 here).
+        _ = model.select(rect: CGRect(x: 100, y: 50, width: 500, height: 250))
+        #expect(model.selectedInk.count == 6)  // the Guide point label has no line, so it is never taken
+        s.show(.selectionClear, mapping: m, outcome: ok)
+        #expect(model.selectedInk.isEmpty && model.clipboard.count == 2 && model.ink.count == 7)
+        // Nothing on the clipboard: paste draws nothing.
+        model.clearInk()
+        #expect(model.ink.isEmpty && model.selectedInkIDs.isEmpty)
+        let fresh = BuddyModel()
+        let s2 = ClientSession(config: SessionConfig(), overlay: OverlayController(model: fresh))
+        s2.show(.selectionPaste(x: 5, y: 5), mapping: m, outcome: ok)
+        #expect(fresh.ink.isEmpty)
+        // A selection over nothing selects nothing and shows no ants.
+        s2.show(.selectionRect(x1: 0, y1: 0, x2: 900, y2: 400), mapping: m, outcome: ok)
+        #expect(fresh.ink.isEmpty && fresh.selectedInkIDs.isEmpty)
+    }
+
+    /// Pasted ids stay within the grammar's 32 characters and clear of every
+    /// drawing already on the overlay; drawings without an id get none.
+    @MainActor @Test func pastedIDsStayUniqueAndShort() {
+        let model = BuddyModel()
+        let s = ClientSession(config: SessionConfig(), overlay: OverlayController(model: model))
+        let ok = ExecOutcome(ok: true, via: "overlay")
+        let long = String(repeating: "x", count: 32)
+        s.show(.line(x1: 10, y1: 10, x2: 20, y2: 20, style: InkStyle(id: long)), mapping: m, outcome: ok)
+        s.show(.rect(x1: 30, y1: 30, x2: 40, y2: 40, style: InkStyle(color: InkColor("red"), id: "box")), mapping: m, outcome: ok)
+        s.show(.selectionRect(x1: 0, y1: 0, x2: 100, y2: 100), mapping: m, outcome: ok)
+        s.show(.selectionCopy, mapping: m, outcome: ok)
+        s.show(.selectionPaste(x: nil, y: nil), mapping: m, outcome: ok)
+        // `box-2` is free, but `box-3` would be taken next time; the long id loses two characters for its suffix.
+        #expect(model.ink.suffix(2).map(\.inkID) == [String(repeating: "x", count: 30) + "-2", "box-2"])
+        s.show(.selectionPaste(x: nil, y: nil), mapping: m, outcome: ok)
+        #expect(model.ink.suffix(2).map(\.inkID) == [String(repeating: "x", count: 30) + "-3", "box-3"])
+        #expect(model.ink.compactMap(\.inkID).allSatisfy { $0.count <= 32 })
+        #expect(Set(model.ink.compactMap(\.inkID)).count == 6)  // all distinct
     }
 
     @Test func companionLandsHoldsAndInkFades() {

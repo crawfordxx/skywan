@@ -20,8 +20,10 @@ import Foundation
 ///     rect X1 Y1 X2 Y2 [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
 ///     label X Y "text" [COLOR] [size N] [id NAME]    ("[sf:star.fill]" draws a symbol)
 ///     erase [id NAME]                                (one drawing by id, else all)
-///                                                         (overlay ink; `ink `
-///                                                          prefix accepted)
+///     platter X1 Y1 X2 Y2 [tint COLOR] [radius N] [id NAME]   (a soft tray behind the drawings)
+///     selection X1 Y1 X2 Y2 | selection copy | selection cut | selection paste [X Y] | selection clear
+///                                                         (edit your own drawings; overlay
+///                                                          ink; `ink ` prefix accepted)
 ///     COLOR: red orange yellow green blue purple pink white black gray, or
 ///     #RRGGBB / #RRGGBBAA
 ///
@@ -91,12 +93,17 @@ public struct InkStyle: Equatable, Sendable {
     public var width: Int?
     public var size: Int?  // label font size
     public var id: String?  // `erase id NAME` removes it
-    public init(color: InkColor? = nil, fill: InkColor? = nil, width: Int? = nil, size: Int? = nil, id: String? = nil) {
+    public var tint: InkColor?  // platter: its fill and hairline colour
+    public var radius: Int?  // platter: corner radius, screenshot pixels (nil = 24)
+    public init(color: InkColor? = nil, fill: InkColor? = nil, width: Int? = nil, size: Int? = nil, id: String? = nil,
+                tint: InkColor? = nil, radius: Int? = nil) {
         self.color = color
         self.fill = fill
         self.width = width
         self.size = size
         self.id = id
+        self.tint = tint
+        self.radius = radius
     }
     public static let plain = InkStyle()
 }
@@ -145,6 +152,14 @@ public enum Command: Equatable, Sendable {
     case rect(x1: Int, y1: Int, x2: Int, y2: Int, style: InkStyle)  // top-left, bottom-right
     case label(x: Int, y: Int, text: String, style: InkStyle)  // "[sf:name]" draws an SF Symbol
     case eraseInk(id: String?)  // one drawing by id, or every drawing
+    /// A soft rounded tray filled with `style.tint` under every other drawing (mirror of Python `platter`).
+    case platter(x1: Int, y1: Int, x2: Int, y2: Int, style: InkStyle)  // top-left, bottom-right; tint, radius, id in the style
+    /// `selection` tools over the overlay's own drawings. Never acts.
+    case selectionRect(x1: Int, y1: Int, x2: Int, y2: Int)  // select every drawing anchored inside; marching ants around them
+    case selectionCopy  // the selected drawings' lines go to the clipboard
+    case selectionCut  // copy, then erase them
+    case selectionPaste(x: Int?, y: Int?)  // re-draw the clipboard, its top-left at the point (else where it was)
+    case selectionClear  // drop the selection (the ants); the clipboard stays
 
     /// The element id for element commands.
     public var element: Int? {
@@ -162,7 +177,8 @@ public enum Command: Equatable, Sendable {
         case .say, .done, .note, .taskAdd, .taskActivate, .taskDone, .wait, .inspect,
              .remember, .forget,
              .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk,
-             .line, .arc, .polyline, .rect, .label, .eraseInk:
+             .line, .arc, .polyline, .rect, .label, .eraseInk, .platter,
+             .selectionRect, .selectionCopy, .selectionCut, .selectionPaste, .selectionClear:
             return true
         default:
             return false
@@ -173,7 +189,8 @@ public enum Command: Equatable, Sendable {
     public var isShow: Bool {
         switch self {
         case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk,
-             .line, .arc, .polyline, .rect, .label, .eraseInk:
+             .line, .arc, .polyline, .rect, .label, .eraseInk, .platter,
+             .selectionRect, .selectionCopy, .selectionCut, .selectionPaste, .selectionClear:
             return true
         default: return false
         }
@@ -213,11 +230,74 @@ public enum Command: Equatable, Sendable {
         case .rect: return "rect"
         case .label: return "label"
         case .eraseInk: return "erase"
+        case .platter: return "platter"
+        case .selectionRect, .selectionCopy, .selectionCut, .selectionPaste, .selectionClear: return "selection"
         }
     }
 
     /// Commands that change the outside world.
     public var isMutating: Bool { ["click", "double", "drag", "type", "press", "hold", "scroll", "focus", "open"].contains(verb) }
+
+    /// Skydive ink: the canonical grammar line in screenshot pixels, what
+    /// Python's `format_command` writes and both parsers read back (a
+    /// platter's tint and radius included). `selection copy` puts it on the
+    /// clipboard and `selection paste` moves it. nil for every other command.
+    public var inkLine: String? {
+        func tail(_ s: InkStyle) -> String {
+            var t = ""
+            if let c = s.color { t += " \(c.css)" }
+            if let f = s.fill { t += " fill \(f.css)" }
+            if let c = s.tint { t += " tint \(c.css)" }
+            if let w = s.width { t += " width \(w)" }
+            if let z = s.size { t += " size \(z)" }
+            if let r = s.radius { t += " radius \(r)" }
+            if let i = s.id { t += " id \(i)" }
+            return t
+        }
+        func quote(_ text: String) -> String {
+            let s = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                .replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\t", with: "\\t")
+            return "\"\(s)\""
+        }
+        switch self {
+        case .circle(let x, let y, let r, let s): return "circle \(x) \(y) \(r)" + tail(s)
+        case .arrow(let x1, let y1, let x2, let y2): return "arrow \(x1) \(y1) \(x2) \(y2)"
+        case .highlight(let x, let y, let w, let h): return "highlight \(x) \(y) \(w) \(h)"
+        case .clearInk: return "clear"
+        case .line(let x1, let y1, let x2, let y2, let s): return "line \(x1) \(y1) \(x2) \(y2)" + tail(s)
+        case .arc(let x, let y, let r, let a, let b, let s): return "arc \(x) \(y) \(r) \(a) \(b)" + tail(s)
+        case .polyline(let pts, let s): return "polyline " + pts.map { "\($0.x) \($0.y)" }.joined(separator: " ") + tail(s)
+        case .rect(let x1, let y1, let x2, let y2, let s): return "rect \(x1) \(y1) \(x2) \(y2)" + tail(s)
+        case .label(let x, let y, let text, let s): return "label \(x) \(y) \(quote(text))" + tail(s)
+        case .eraseInk(let id): return id.map { "erase id \($0)" } ?? "erase"
+        case .platter(let x1, let y1, let x2, let y2, let s): return "platter \(x1) \(y1) \(x2) \(y2)" + tail(s)
+        case .selectionRect(let x1, let y1, let x2, let y2): return "selection \(x1) \(y1) \(x2) \(y2)"
+        case .selectionCopy: return "selection copy"
+        case .selectionCut: return "selection cut"
+        case .selectionPaste(let x, let y): return x != nil && y != nil ? "selection paste \(x!) \(y!)" : "selection paste"
+        case .selectionClear: return "selection clear"
+        default: return nil
+        }
+    }
+
+    /// The drawing moved by whole screenshot pixels with its `id NAME`
+    /// renamed (`selection paste` re-draws the clipboard this way); nil for
+    /// anything that is not a shape with coordinates.
+    public func pasted(dx: Int, dy: Int, id rename: (String) -> String) -> Command? {
+        func moved(_ s: InkStyle) -> InkStyle { var t = s; if let i = t.id { t.id = rename(i) }; return t }
+        switch self {
+        case .circle(let x, let y, let r, let s): return .circle(x: x + dx, y: y + dy, r: r, style: moved(s))
+        case .arrow(let x1, let y1, let x2, let y2): return .arrow(x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy)
+        case .highlight(let x, let y, let w, let h): return .highlight(x: x + dx, y: y + dy, w: w, h: h)
+        case .line(let x1, let y1, let x2, let y2, let s): return .line(x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy, style: moved(s))
+        case .arc(let x, let y, let r, let a, let b, let s): return .arc(x: x + dx, y: y + dy, r: r, start: a, end: b, style: moved(s))
+        case .polyline(let pts, let s): return .polyline(points: pts.map { InkPoint($0.x + dx, $0.y + dy) }, style: moved(s))
+        case .rect(let x1, let y1, let x2, let y2, let s): return .rect(x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy, style: moved(s))
+        case .label(let x, let y, let text, let s): return .label(x: x + dx, y: y + dy, text: text, style: moved(s))
+        case .platter(let x1, let y1, let x2, let y2, let s): return .platter(x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy, style: moved(s))
+        default: return nil
+        }
+    }
 
     /// The screenshot point a pointer command acts on (first point for drag).
     public var point: (x: Int, y: Int)? {
@@ -246,7 +326,7 @@ public struct ParsedLine: Equatable, Sendable {
 public enum CommandParser {
     public static let maxWaitMs = 10_000
     public static let maxTypeChars = 2_000
-    static let inkVerbs: Set<String> = ["circle", "arrow", "highlight", "clear", "line", "arc", "polyline", "rect", "label", "erase"]
+    static let inkVerbs: Set<String> = ["circle", "arrow", "highlight", "clear", "line", "arc", "polyline", "rect", "label", "erase", "platter", "selection"]
     static let verbs: Set<String> = Set([
         "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
         "wait", "inspect", "say", "done", "task", "note", "focus", "open", "point", "ink",
@@ -260,16 +340,20 @@ public enum CommandParser {
     public static let maxInkLabelChars = 80
     public static let inkWidthRange = 1...40  // stroke width, screenshot pixels
     public static let inkSizeRange = 6...96  // label font size, screenshot pixels
+    public static let inkRadiusRange = 0...200  // platter corner radius, screenshot pixels
     static let inkColors = "black, blue, gray, green, orange, pink, purple, red, white, yellow or #RRGGBB / #RRGGBBAA"
     static let inkIDPattern = #"^[a-zA-Z0-9_-]{1,32}$"#
     static let sfSymbolPattern = #"^\[sf:[A-Za-z0-9_.-]{1,64}\]$"#
     // The quoted text of a `label` line, escapes included; what follows are options.
     static let quotedPattern = #"(?s)^(["'])((?:\\.|[^\\])*?)\1"#
-    static let inkN = ["circle": 3, "arrow": 4, "highlight": 4, "line": 4, "arc": 5, "rect": 4]
+    static let inkN = ["circle": 3, "arrow": 4, "highlight": 4, "line": 4, "arc": 5, "rect": 4, "platter": 4]
     static let inkUsage = [
         "circle": "circle needs X Y R", "arrow": "arrow needs X1 Y1 X2 Y2", "highlight": "highlight needs X Y W H",
         "line": "line needs X1 Y1 X2 Y2", "arc": "arc needs X Y R START END (degrees, END after START)", "rect": "rect needs X1 Y1 X2 Y2",
+        "platter": "platter needs X1 Y1 X2 Y2",
     ]
+    static let selectionOps: Set<String> = ["copy", "cut", "paste", "clear"]
+    static let selectionUsage = "selection needs X1 Y1 X2 Y2, or selection copy | cut | paste [X Y] | clear"
     static let verbAliases: [String: String] = [
         "doubleclick": "double", "double_click": "double", "dblclick": "double",
         "rightclick": "click", "right_click": "click", "mouse_move": "move", "hover": "move",
@@ -364,7 +448,8 @@ public enum CommandParser {
                   inkVerbs.contains(rest[sr].lowercased()),
                   rest[sr.upperBound...].first.map({ !$0.isNumber && !$0.isLetter }) ?? true
             else {
-                return verbWord.first?.isUppercase == true ? nil : bad("ink needs a shape: line, circle, arc, polyline, rect, label, arrow, highlight, erase or clear")
+                return verbWord.first?.isUppercase == true ? nil : bad(
+                    "ink needs a shape: line, circle, arc, polyline, rect, label, platter, arrow, highlight, selection, erase or clear")
             }
             verb = rest[sr].lowercased()
             rest = String(rest[sr.upperBound...]).trimmingCharacters(in: .whitespaces)
@@ -533,39 +618,46 @@ extension CommandParser {
 
     /// Trailing `[COLOR] [fill COLOR] [stroke COLOR] [width N] [size N] [id NAME]`
     /// in any order (mirror of `_ink_options`). A bare colour and `stroke COLOR`
-    /// both set the stroke (or text) colour; the last one wins. `allowed` lists
-    /// the keywords the shape takes besides a colour.
-    static func inkOptions(_ verb: String, _ tokens: [String], allowed: Set<String>) -> (style: InkStyle?, reason: String?) {
+    /// both set the stroke (or text) colour; the last one wins, unless `bare`
+    /// is off (a platter takes `tint COLOR` and `radius N` instead). `allowed`
+    /// lists the keywords the shape takes besides a colour.
+    static func inkOptions(_ verb: String, _ tokens: [String], allowed: Set<String>, bare: Bool = true) -> (style: InkStyle?, reason: String?) {
         var s = InkStyle()
         var i = 0
         while i < tokens.count {
             let t = tokens[i]
             let key = t.lowercased()
-            if ["fill", "stroke", "width", "size", "id"].contains(key) {
+            if ["fill", "stroke", "width", "size", "tint", "radius", "id"].contains(key) {
                 guard allowed.contains(key) else { return (nil, "\(verb) takes no \(key)") }
                 guard i + 1 < tokens.count else { return (nil, "\(verb): \(key) needs a value") }
                 let v = tokens[i + 1]
                 i += 2
                 switch key {
-                case "fill", "stroke":
+                case "fill", "stroke", "tint":
                     guard let c = InkColor(v) else { return (nil, "unknown color '\(v)': use \(inkColors)") }
-                    if key == "stroke" { s.color = c } else { s.fill = c }
+                    if key == "stroke" { s.color = c } else if key == "fill" { s.fill = c } else { s.tint = c }
                 case "width":
                     guard let n = intIn(v, inkWidthRange) else { return (nil, "width must be 1-40 pixels") }
                     s.width = n
                 case "size":
                     guard let n = intIn(v, inkSizeRange) else { return (nil, "size must be 6-96 pixels") }
                     s.size = n
+                case "radius":
+                    guard let n = intIn(v, inkRadiusRange) else { return (nil, "radius must be 0-200 pixels") }
+                    s.radius = n
                 default:
                     guard v.range(of: inkIDPattern, options: .regularExpression) != nil else { return (nil, "id must match [a-zA-Z0-9_-]{1,32}") }
                     s.id = v
                 }
                 continue
             }
+            if !bare, InkColor(t) != nil { return (nil, "\(verb) takes its colour as tint COLOR") }
             guard let c = InkColor(t) else {
-                let forms = [("stroke", "stroke COLOR"), ("fill", "fill COLOR"), ("width", "width N"), ("size", "size N"), ("id", "id NAME")]
-                return (nil, "unknown \(verb) option '\(t)': a colour is \(inkColors); options: "
-                                + forms.filter { allowed.contains($0.0) }.map(\.1).joined(separator: ", "))
+                let forms = [("stroke", "stroke COLOR"), ("fill", "fill COLOR"), ("width", "width N"), ("size", "size N"),
+                             ("tint", "tint COLOR"), ("radius", "radius N"), ("id", "id NAME")]
+                let options = forms.filter { allowed.contains($0.0) }.map(\.1).joined(separator: ", ")
+                if !bare { return (nil, "unknown \(verb) option '\(t)': options: \(options)") }
+                return (nil, "unknown \(verb) option '\(t)': a colour is \(inkColors); options: \(options)")
             }
             s.color = c
             i += 1
@@ -575,8 +667,8 @@ extension CommandParser {
 
     /// Overlay ink (mirror of `_ink_line`): `circle X Y R`, `arrow X1 Y1 X2 Y2`,
     /// `highlight X Y W H`, `clear`, and the Skydive shapes `line`, `arc`,
-    /// `polyline`, `rect`, `label`, `erase`. A line that does not start with a
-    /// number is prose.
+    /// `polyline`, `rect`, `label`, `erase`, `platter`, plus the `selection`
+    /// tools. A line that does not start with a number is prose.
     static func ink(verb: String, verbWord: String, rest: String, inBounds: (Int, Int) -> Bool,
                     ok: (Command) -> ParsedLine, bad: (String) -> ParsedLine) -> ParsedLine? {
         let tokens = rest.split(whereSeparator: { $0 == " " || $0 == "," || $0 == "\t" }).map(String.init)
@@ -594,6 +686,30 @@ extension CommandParser {
             let name = rest[m].split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
             guard name.range(of: inkIDPattern, options: .regularExpression) != nil else { return bad("id must match [a-zA-Z0-9_-]{1,32}") }
             return ok(.eraseInk(id: name))
+        }
+
+        if verb == "selection" {
+            // `selection X1 Y1 X2 Y2` selects drawings (by their anchor point);
+            // copy, cut, paste and clear work on that selection.
+            guard let first = tokens.first else { return bad(selectionUsage) }
+            if isNumber(first) {
+                guard let v = nums(tokens, 4), tokens.count == 4 else { return bad("selection needs X1 Y1 X2 Y2") }
+                if !(inBounds(v[0], v[1]) && inBounds(v[2], v[3])) { return bad("selection corner outside screenshot") }
+                if v[0] == v[2] || v[1] == v[3] { return bad("selection needs two different corners") }
+                return ok(.selectionRect(x1: min(v[0], v[2]), y1: min(v[1], v[3]), x2: max(v[0], v[2]), y2: max(v[1], v[3])))
+            }
+            let op = first.lowercased()
+            guard selectionOps.contains(op) else {
+                return verbWord.first?.isUppercase == true ? nil : bad(selectionUsage)
+            }
+            if op == "paste" {
+                if tokens.count == 1 { return ok(.selectionPaste(x: nil, y: nil)) }
+                guard let xy = nums(Array(tokens.dropFirst()), 2), tokens.count == 3 else { return bad("selection paste takes X Y, or nothing") }
+                if !inBounds(xy[0], xy[1]) { return bad("selection paste point \(xy[0]),\(xy[1]) outside screenshot") }
+                return ok(.selectionPaste(x: xy[0], y: xy[1]))
+            }
+            guard tokens.count == 1 else { return bad("selection \(op) takes no coordinates") }
+            return ok(op == "copy" ? .selectionCopy : op == "cut" ? .selectionCut : .selectionClear)
         }
 
         if verb == "label" {
@@ -654,6 +770,16 @@ extension CommandParser {
             if !inBounds(v[0], v[1]) { return bad("highlight corner \(v[0]),\(v[1]) outside screenshot") }
             if v[2] <= 0 || v[3] <= 0 { return bad("highlight needs positive W H") }
             return ok(.highlight(x: v[0], y: v[1], w: v[2], h: v[3]))
+        }
+        if verb == "platter" {
+            // Two corners, either order; stored top-left then bottom-right. The
+            // overlay fills it with the tint at low alpha under the other ink.
+            if !(inBounds(v[0], v[1]) && inBounds(v[2], v[3])) { return bad("platter corner outside screenshot") }
+            if v[0] == v[2] || v[1] == v[3] { return bad("platter needs two different corners") }
+            let (tray, why) = inkOptions("platter", Array(tokens.dropFirst(n)), allowed: ["tint", "radius", "id"], bare: false)
+            if let why { return bad(why) }
+            let t = tray ?? .plain
+            return ok(.platter(x1: min(v[0], v[2]), y1: min(v[1], v[3]), x2: max(v[0], v[2]), y2: max(v[1], v[3]), style: t))
         }
         var allowed: Set<String> = ["stroke", "width", "id"]
         if verb == "circle" || verb == "rect" { allowed.insert("fill") }

@@ -45,8 +45,15 @@ import Testing
         #expect(cmd(#"label 40 18 "[sf:star.fill]""#) == .label(x: 40, y: 18, text: "[sf:star.fill]", style: .plain))
         #expect(cmd("erase") == .eraseInk(id: nil) && cmd("ink erase") == .eraseInk(id: nil))
         #expect(cmd("erase id t1") == .eraseInk(id: "t1"))
+        // A platter under them, and the selection tools over them, with and without the `ink` prefix.
+        #expect(cmd("platter 4 10 80 18 tint blue radius 12 id tray") == .platter(x1: 4, y1: 10, x2: 80, y2: 18, style: InkStyle(id: "tray", tint: InkColor("blue"), radius: 12)))
+        #expect(cmd("ink platter 80 18 4 10") == .platter(x1: 4, y1: 10, x2: 80, y2: 18, style: .plain))
+        #expect(cmd("selection 4 10 80 18") == .selectionRect(x1: 4, y1: 10, x2: 80, y2: 18))
+        #expect(cmd("ink selection copy") == .selectionCopy && cmd("selection cut") == .selectionCut && cmd("selection clear") == .selectionClear)
+        #expect(cmd("selection paste") == .selectionPaste(x: nil, y: nil) && cmd("selection paste 40 18") == .selectionPaste(x: 40, y: 18))
         for prose in ["Circle the total in red", "clear the field first", "Highlight what matters", "Arrow keys move it",
-                      "Line them up", "Rect the window", "Label the button", "Erase the drawings"] {
+                      "Line them up", "Rect the window", "Label the button", "Erase the drawings", "Platter of sandwiches",
+                      "Selection of the finest"] {
             #expect(CommandParser.parse(prose, width: 128, height: 96) == nil, "\(prose)")
         }
         #expect(rejected("circle 400 18 12")?.contains("outside screenshot") == true)
@@ -55,6 +62,10 @@ import Testing
         #expect(rejected("arrow 10 10 10 10")?.contains("two different points") == true)
         #expect(rejected("highlight 4 10 0 16")?.contains("positive W H") == true)
         #expect(rejected("ink wiggle 1 2")?.contains("ink needs") == true)
+        #expect(rejected("platter 4 10 80 18 width 2") == "platter takes no width")
+        #expect(rejected("platter 4 10 80 18 red") == "platter takes its colour as tint COLOR")
+        #expect(rejected("selection copy 3") == "selection copy takes no coordinates")
+        #expect(rejected("selection 4 10 80") == "selection needs X1 Y1 X2 Y2")
     }
 
     @Test func inkGrammarRejections() {
@@ -103,7 +114,9 @@ import Testing
         let showing = [#"say "hi""#, #"point 40 18 "Search""#, "point #2", "circle 40 18 10", "arrow 10 80 40 18",
                        "highlight 4 10 80 16", "clear", "wait 10", #"note "x""#, "inspect 0 0 10 10", #"done "ok""#, #"task add "x""#,
                        "line 10 80 40 18", "circle 40 18 10 fill red", "arc 40 18 10 0 90", "polyline 10 80 40 18 4 4",
-                       "rect 4 10 80 16 fill blue", #"label 40 18 "Here""#, "erase", "erase id t1"]
+                       "rect 4 10 80 16 fill blue", #"label 40 18 "Here""#, "erase", "erase id t1",
+                       "platter 4 10 80 18 tint blue", "selection 4 10 80 18", "selection copy", "selection cut", "selection paste",
+                       "selection paste 40 18", "selection clear"]
         for line in acting {
             let c = cmd(line)
             #expect(c != nil && c?.isGuideSafe == false, "\(line)")
@@ -122,8 +135,11 @@ import Testing
         for c: Command in [.pointAt(x: 1, y: 1, label: ""), .pointElement(n: 1, label: ""), .circle(x: 5, y: 5, r: 3, style: .plain),
                            .arrow(x1: 1, y1: 1, x2: 9, y2: 9), .highlight(x: 1, y: 1, w: 5, h: 5), .clearInk,
                            .line(x1: 1, y1: 1, x2: 9, y2: 9, style: .plain), .arc(x: 5, y: 5, r: 3, start: 0, end: 90, style: .plain),
-                           .polyline(points: [InkPoint(1, 1), InkPoint(9, 9)], style: .plain), .rect(x1: 1, y1: 1, x2: 9, y2: 9, style: .plain),
-                           .label(x: 5, y: 5, text: "x", style: .plain), .eraseInk(id: nil), .eraseInk(id: "a")] {
+                            .polyline(points: [InkPoint(1, 1), InkPoint(9, 9)], style: .plain), .rect(x1: 1, y1: 1, x2: 9, y2: 9, style: .plain),
+                            .label(x: 5, y: 5, text: "x", style: .plain), .eraseInk(id: nil), .eraseInk(id: "a"),
+                            .platter(x1: 1, y1: 1, x2: 9, y2: 9, style: InkStyle(tint: InkColor("blue"), radius: 4)),
+                            .selectionRect(x1: 1, y1: 1, x2: 9, y2: 9), .selectionCopy, .selectionCut, .selectionPaste(x: 5, y: 5),
+                            .selectionPaste(x: nil, y: nil), .selectionClear] {
             #expect(try EventPlanner.plan(c, mapping: m, held: &held).isEmpty)
         }
     }

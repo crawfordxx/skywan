@@ -67,3 +67,8 @@ def test_chinese_open_plans_to_a_gated_open_line():
 def test_english_grammar_still_works_alongside():
     assert match("open the Downloads folder") == Intent("open", text="Downloads")
     assert match("scroll down a bit") == Intent("scroll", dy=120)
+
+
+def test_open_strips_common_app_suffixes():
+    assert match("打开 Safari 浏览器") == Intent("open", text="Safari")
+    assert match("打开 音乐 播放器") == Intent("open", text="音乐")

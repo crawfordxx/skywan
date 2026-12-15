@@ -22,8 +22,10 @@ One command per line; a line is executed as soon as its newline arrives.
     rect X1 Y1 X2 Y2 [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
     label X Y "text" [COLOR] [size N] [id NAME]    ("[sf:star.fill]" draws a symbol)
     erase [id NAME]                                (one drawing by id, else all)
-                                                     (ink on the overlay; an
-                                                      `ink ` prefix is accepted)
+    platter X1 Y1 X2 Y2 [tint COLOR] [radius N] [id NAME]   (a soft tray behind the drawings)
+    selection X1 Y1 X2 Y2 | selection copy | selection cut | selection paste [X Y] | selection clear
+                                                     (edit your own drawings; ink on the
+                                                      overlay; an `ink ` prefix is accepted)
     COLOR: red orange yellow green blue purple pink white black gray, or
     #RRGGBB / #RRGGBBAA.
 
@@ -42,7 +44,7 @@ from typing import Any, Union
 
 from .act.keys import MODIFIERS, normalize_key, parse_combo
 
-INK_VERBS = {"circle", "arrow", "highlight", "clear", "line", "arc", "polyline", "rect", "label", "erase"}
+INK_VERBS = {"circle", "arrow", "highlight", "clear", "line", "arc", "polyline", "rect", "label", "erase", "platter", "selection"}
 VERBS = {
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
     "wait", "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink",
@@ -66,7 +68,10 @@ SHOW_VERBS = {"point_at", "el_point"} | INK_VERBS
 # Element-id lines the client resolves in its table (acting or not).
 ELEMENT_REF_VERBS = ELEMENT_VERBS | {"el_point"}
 # Lines with screenshot coordinates (grid conversion, stale checks).
-INK_COORD_VERBS = INK_VERBS - {"clear", "erase"}
+# `selection` carries coordinates only as `selection X1 Y1 X2 Y2` and
+# `selection paste X Y` (see grid_to_frame); its other forms have no place on
+# the screenshot, so the verb stays out of the coordinate checks.
+INK_COORD_VERBS = INK_VERBS - {"clear", "erase", "selection"}
 COORD_VERBS = POINTER | {"point_at"} | INK_COORD_VERBS
 # Everything Guide mode lets through. Anything else (including `open`) is
 # refused in code (brain and client), so a verb added later is refused until
@@ -84,6 +89,7 @@ MAX_INK_LABEL_CHARS = 80
 MAX_INK_ID = 32  # `id NAME`: [a-zA-Z0-9_-]{1,32}
 MIN_INK_WIDTH, MAX_INK_WIDTH = 1, 40  # stroke width, screenshot pixels
 MIN_INK_SIZE, MAX_INK_SIZE = 6, 96  # label font size, screenshot pixels
+MIN_INK_RADIUS, MAX_INK_RADIUS = 0, 200  # platter corner radius, screenshot pixels
 INK_COLOR_NAMES = {"red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black", "gray"}
 INK_COLORS = ", ".join(sorted(INK_COLOR_NAMES)) + " or #RRGGBB / #RRGGBBAA"
 MAX_ELEMENT_ID = 100_000
@@ -93,13 +99,16 @@ _INK_ID_FORM = f"[a-zA-Z0-9_-]{{1,{MAX_INK_ID}}}"
 _INK_HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 _SF_SYMBOL = re.compile(r"\[sf:[A-Za-z0-9_.-]{1,64}\]")
 _QUOTED = re.compile(r"""^(["'])((?:\\.|[^\\])*?)\1(.*)$""", re.S)
-_INK_N = {"circle": 3, "arrow": 4, "highlight": 4, "line": 4, "arc": 5, "rect": 4}
+_INK_N = {"circle": 3, "arrow": 4, "highlight": 4, "line": 4, "arc": 5, "rect": 4, "platter": 4}
 _INK_OPTIONS = {"color", "stroke", "width", "id"}  # every shape; circle and rect add `fill`
 _INK_USAGE = {
     "circle": "circle needs X Y R", "arrow": "arrow needs X1 Y1 X2 Y2",
     "highlight": "highlight needs X Y W H", "line": "line needs X1 Y1 X2 Y2",
     "arc": "arc needs X Y R START END (degrees, END after START)", "rect": "rect needs X1 Y1 X2 Y2",
+    "platter": "platter needs X1 Y1 X2 Y2",
 }
+SELECTION_OPS = {"copy", "cut", "paste", "clear"}
+SELECTION_USAGE = "selection needs X1 Y1 X2 Y2, or selection copy | cut | paste [X Y] | clear"
 
 
 def quote(text: str) -> str:
@@ -316,23 +325,25 @@ def _int_in(token: str, lo: int, hi: int) -> int | None:
     return n if lo <= n <= hi else None
 
 
-def _ink_options(verb: str, tokens: list[str], allowed: set[str]) -> tuple[dict[str, Any], str | None]:
+def _ink_options(verb: str, tokens: list[str], allowed: set[str], bare: bool = True) -> tuple[dict[str, Any], str | None]:
     """Trailing `[COLOR] [fill COLOR] [stroke COLOR] [width N] [size N] [id NAME]`
-    in any order. A bare colour and `stroke COLOR` both set the stroke (or
-    text) colour; the last one wins. Returns ({}, reason) on a bad token."""
+    in any order (a platter takes `tint COLOR` and `radius N` instead). A bare
+    colour and `stroke COLOR` both set the stroke (or text) colour; the last
+    one wins, unless `bare` is off (the platter wants `tint COLOR`). Returns
+    ({}, reason) on a bad token."""
     opts: dict[str, Any] = {}
     i = 0
     while i < len(tokens):
         t = tokens[i]
         key = t.lower()
-        if key in _INK_OPTIONS | {"fill", "size"}:
+        if key in _INK_OPTIONS | {"fill", "size", "tint", "radius"}:
             if key not in allowed:
                 return {}, f"{verb} takes no {key}"
             if i + 1 >= len(tokens):
                 return {}, f"{verb}: {key} needs a value"
             v = tokens[i + 1]
             i += 2
-            if key in {"fill", "stroke"}:
+            if key in {"fill", "stroke", "tint"}:
                 c = _ink_color(v)
                 if c is None:
                     return {}, f"unknown color {v!r}: use {INK_COLORS}"
@@ -347,16 +358,26 @@ def _ink_options(verb: str, tokens: list[str], allowed: set[str]) -> tuple[dict[
                 if n is None:
                     return {}, f"size must be {MIN_INK_SIZE}-{MAX_INK_SIZE} pixels"
                 opts["size"] = n
+            elif key == "radius":
+                n = _int_in(v, MIN_INK_RADIUS, MAX_INK_RADIUS)
+                if n is None:
+                    return {}, f"radius must be {MIN_INK_RADIUS}-{MAX_INK_RADIUS} pixels"
+                opts["radius"] = n
             else:
                 if not _INK_ID.fullmatch(v):
                     return {}, f"id must match {_INK_ID_FORM}"
                 opts["id"] = v
             continue
+        if not bare and _ink_color(t) is not None:
+            return {}, f"{verb} takes its colour as tint COLOR"
         c = _ink_color(t)
         if c is None:
-            forms = {"stroke": "stroke COLOR", "fill": "fill COLOR", "width": "width N", "size": "size N", "id": "id NAME"}
-            return {}, f"unknown {verb} option {t!r}: a colour is {INK_COLORS}; options: " + ", ".join(
-                forms[k] for k in ("stroke", "fill", "width", "size", "id") if k in allowed)
+            forms = {"stroke": "stroke COLOR", "fill": "fill COLOR", "width": "width N", "size": "size N",
+                     "tint": "tint COLOR", "radius": "radius N", "id": "id NAME"}
+            options = ", ".join(forms[k] for k in ("stroke", "fill", "width", "size", "tint", "radius", "id") if k in allowed)
+            if not bare:
+                return {}, f"unknown {verb} option {t!r}: options: {options}"
+            return {}, f"unknown {verb} option {t!r}: a colour is {INK_COLORS}; options: {options}"
         opts["color"] = c
         i += 1
     return opts, None
@@ -364,8 +385,9 @@ def _ink_options(verb: str, tokens: list[str], allowed: set[str]) -> tuple[dict[
 
 def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds) -> Parsed | None:
     """Overlay ink: `circle`, `arrow`, `highlight`, `clear`, and the Skydive
-    shapes `line`, `arc`, `polyline`, `rect`, `label`, `erase`. A line that
-    does not start with a number ("Circle the total") is prose."""
+    shapes `line`, `arc`, `polyline`, `rect`, `label`, `erase`, `platter`,
+    plus the `selection` tools. A line that does not start with a number
+    ("Circle the total") is prose."""
 
     def bad(reason: str) -> Rejected:
         return Rejected(raw=raw, reason=reason, index=index)
@@ -383,6 +405,38 @@ def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bou
         if not _INK_ID.fullmatch(m.group(1)):
             return bad(f"id must match {_INK_ID_FORM}")
         return Command("erase", {"id": m.group(1)}, raw, index)
+
+    if verb == "selection":
+        # `selection X1 Y1 X2 Y2` selects drawings (by their anchor point);
+        # copy, cut, paste and clear work on that selection.
+        tokens = [t for t in re.split(r"[\s,]+", rest) if t]
+        if not tokens:
+            return bad(SELECTION_USAGE)
+        if re.match(_NUM, tokens[0]):
+            v = _nums(tokens, 4)
+            if v is None or len(tokens) != 4:
+                return bad("selection needs X1 Y1 X2 Y2")
+            if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
+                return bad("selection corner outside screenshot")
+            if v[0] == v[2] or v[1] == v[3]:
+                return bad("selection needs two different corners")
+            return Command("selection", {"x1": min(v[0], v[2]), "y1": min(v[1], v[3]), "x2": max(v[0], v[2]), "y2": max(v[1], v[3])},
+                           raw, index)
+        op = tokens[0].lower()
+        if op not in SELECTION_OPS:
+            return None if verb_word[0].isupper() else bad(SELECTION_USAGE)
+        if op == "paste":
+            if len(tokens) == 1:
+                return Command("selection", {"op": "paste"}, raw, index)
+            xy = _nums(tokens[1:], 2)
+            if xy is None or len(tokens) != 3:
+                return bad("selection paste takes X Y, or nothing")
+            if not in_bounds(*xy):
+                return bad(f"selection paste point {xy[0]},{xy[1]} outside screenshot")
+            return Command("selection", {"op": "paste", "x": xy[0], "y": xy[1]}, raw, index)
+        if len(tokens) != 1:
+            return bad(f"selection {op} takes no coordinates")
+        return Command("selection", {"op": op}, raw, index)
 
     if verb == "label":
         # `label X Y "text" [COLOR] [size N] [id NAME]`; the whole text may
@@ -464,10 +518,21 @@ def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bou
         if v[2] <= 0 or v[3] <= 0:
             return bad("highlight needs positive W H")
         return Command("highlight", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
-    allowed = _INK_OPTIONS | ({"fill"} if verb in {"circle", "rect"} else set())
-    opts, err = _ink_options(verb, tokens[n:], allowed)
+    # A platter takes `tint COLOR` (never a bare colour), `radius N` and `id NAME`.
+    allowed = {"tint", "radius", "id"} if verb == "platter" else _INK_OPTIONS | ({"fill"} if verb in {"circle", "rect"} else set())
+    opts, err = _ink_options(verb, tokens[n:], allowed, bare=verb != "platter")
     if err:
         return bad(err)
+    if verb == "platter":
+        # Two corners, either order; stored top-left then bottom-right. The
+        # overlay fills it with the tint at low alpha under the other ink.
+        if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
+            return bad("platter corner outside screenshot")
+        if v[0] == v[2] or v[1] == v[3]:
+            return bad("platter needs two different corners")
+        x1, x2 = sorted((v[0], v[2]))
+        y1, y2 = sorted((v[1], v[3]))
+        return Command("platter", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **opts}, raw, index)
     if verb == "circle":
         if not in_bounds(v[0], v[1]):
             return bad(f"circle centre {v[0]},{v[1]} outside screenshot")
@@ -536,7 +601,8 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
     if verb == "ink":
         sub = re.match(r"([A-Za-z_]+)\b(.*)$", rest)
         if not sub or sub.group(1).lower() not in INK_VERBS:
-            return None if m.group(1)[0].isupper() else bad("ink needs a shape: line, circle, arc, polyline, rect, label, arrow, highlight, erase or clear")
+            return None if m.group(1)[0].isupper() else bad(
+                "ink needs a shape: line, circle, arc, polyline, rect, label, platter, arrow, highlight, selection, erase or clear")
         verb, rest = sub.group(1).lower(), sub.group(2).strip()
 
     if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
@@ -719,10 +785,14 @@ def format_command(cmd: Command) -> str:
             s += f" {a['color']}"
         if a.get("fill"):
             s += f" fill {a['fill']}"
+        if a.get("tint"):
+            s += f" tint {a['tint']}"
         if a.get("width"):
             s += f" width {a['width']}"
         if a.get("size"):
             s += f" size {a['size']}"
+        if a.get("radius") is not None:  # 0 is a written radius (square corners)
+            s += f" radius {a['radius']}"
         if a.get("id"):
             s += f" id {a['id']}"
         return s
@@ -752,6 +822,14 @@ def format_command(cmd: Command) -> str:
         return "polyline " + " ".join(f"{x} {y}" for x, y in a["points"]) + tail()
     if cmd.verb == "label":
         return f"label {a['x']} {a['y']} {quote(a['text'])}" + tail()
+    if cmd.verb == "platter":
+        return f"platter {a['x1']} {a['y1']} {a['x2']} {a['y2']}" + tail()
+    if cmd.verb == "selection":
+        if "x1" in a:
+            return f"selection {a['x1']} {a['y1']} {a['x2']} {a['y2']}"
+        if a["op"] == "paste" and "x" in a:
+            return f"selection paste {a['x']} {a['y']}"
+        return f"selection {a['op']}"
     if cmd.verb == "erase":
         return f"erase id {a['id']}" if a.get("id") else "erase"
     return cmd.raw
@@ -763,10 +841,12 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Command:
     Points, inspect and highlight sizes are scaled; a circle's radius is
     scaled by the mean of the frame's width and height (the grid stretches
     the two axes differently), as are an arc's radius, a stroke `width` and a
-    label `size`. Scroll amounts (DX DY) stay as they are, since the grammar
-    defines them as an amount to scroll, not a place.
+    label `size` and a platter's `radius`. Scroll amounts (DX DY) stay as
+    they are, since the grammar defines them as an amount to scroll, not a
+    place. A `selection` line converts only when it names a rectangle or a
+    paste point.
     """
-    if cmd.verb not in COORD_VERBS:
+    if cmd.verb not in COORD_VERBS and not (cmd.verb == "selection" and ("x1" in cmd.args or "x" in cmd.args)):
         return cmd
     a = dict(cmd.args)
     for kx, ky in (("x", "y"), ("x1", "y1"), ("x2", "y2")):
@@ -780,7 +860,7 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Command:
     mean = round((width + height) / 2)
     if cmd.verb in {"circle", "arc"}:
         a["r"] = grid_len_to_px(a["r"], mean)
-    for k in ("width", "size"):
+    for k in ("width", "size", "radius"):
         if k in a:
             a[k] = grid_len_to_px(a[k], mean)
     out = Command(cmd.verb, a, cmd.raw, cmd.index, source=cmd.raw)

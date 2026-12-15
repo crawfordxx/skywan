@@ -259,8 +259,9 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
     else:
         env = " or ".join(cfg.key_envs.get(key_vendor, [])) or f"a {key_vendor} key"
         src = cfg.api_key_source(key_vendor)
-        lines.append(f"Selected model: {cfg.provider}. Its key {env} is "
-                     + (f"available here (from ${src})." if src else "NOT set in this terminal."))
+        where = ("saved in the Keychain (`skywan keys remove` clears it)" if src and "(Keychain)" in src
+                 else f"available here (from ${src})" if src else "NOT set in this terminal (export it or `skywan keys set " + key_vendor + "`)")
+        lines.append(f"Selected model: {cfg.provider}. Its key {env} is " + where + ".")
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
         if account is None:
@@ -415,7 +416,7 @@ def cmd_doctor(args) -> int:
     print("\nProvider keys (env var names only, values never printed):")
     for vendor in ("openai", "anthropic", "gemini", "openrouter", "glm", "openai-compatible", "typesafe", "deepgram"):
         src = cfg.api_key_source(vendor)
-        status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
+        status = (f"found ({src})" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")")
         print(f"  {vendor:<18} {status}")
     print("\nLocal OpenAI-compatible servers:")
     local = asyncio.run(_local_servers(cfg))
@@ -556,6 +557,17 @@ async def _run_async(args, cfg: Config) -> int:
     task_text = args.text
     voice_task = None
     try:
+        if args.continuous:
+            # Hands-free session: the loop below never reaches a single `result`.
+            try:
+                code = await _continuous_run(args, cfg, brain, out)
+            except Exception as exc:
+                out(f"voice input unavailable: {exc}")
+                code = 2
+            finally:
+                tele.close()
+                tasks.close()
+            return code
         if args.voice or args.voice_file:
             try:
                 task_text = await _voice_start(args, cfg, decider, brain, out)
@@ -656,6 +668,45 @@ async def _voice_start(args, cfg: Config, decider, brain, out):
         worker.cancel()
         await asyncio.gather(worker, return_exceptions=True)
         raise
+
+
+async def _continuous_run(args, cfg: Config, brain, out) -> int:
+    """`--continuous`: the microphone stays open and every utterance becomes a
+    task, an instant command or a stop (audio/continuous.py). Returns the exit code."""
+    from .audio import ContinuousSession, ContinuousVoice, TTSSpeaker, make_stt, mic_chunks, wav_chunks
+    from .audio.continuous import default_tts_command
+
+    stt = make_stt(cfg.stt, cfg)
+    source = wav_chunks(args.voice_file, realtime=True) if args.voice_file else mic_chunks()
+    end_s = max(0.2, float(args.end_of_speech))
+    tts = None if args.no_tts else TTSSpeaker(default_tts_command())
+    voice = ContinuousVoice(
+        source, stt, wake=args.wake, end_of_speech_s=end_s, partial_every_s=cfg.partial_every_s,
+        on_partial=lambda text: out(f"voice ~ {text!r}"),
+    )
+    session = ContinuousSession(
+        voice, brain, printer=out, tts=tts, ack=args.barge_ack, stop_ack=args.barge_ack, idle_exit_s=args.idle_exit,
+    )
+    # While the user speaks (and until the session has decided what the speech
+    # means), the brain's "interrupted: wait for the user to be idle" loop has
+    # to wait for the voice too, not only for the keyboard.
+    idle_for = brain.user_idle
+
+    def user_idle() -> float:
+        if session.holding:
+            return 0.0
+        v = voice.since_speech()
+        return min(v, idle_for()) if idle_for is not None else v
+
+    brain.user_idle = user_idle
+    line = f"voice: {'file ' + args.voice_file if args.voice_file else 'microphone'} -> VAD (end of speech {end_s:g} s) -> {stt.name}"
+    line += f"; wake word {args.wake!r}" if args.wake else "; every utterance goes to the agent"
+    if tts is not None and tts.available:
+        line += f"; replies spoken with {tts.command[0]}"
+    if args.idle_exit > 0:
+        line += f"; idle exit after {args.idle_exit:g} s"
+    out(line)
+    return await session.run()
 
 
 def cmd_run(args) -> int:
@@ -808,6 +859,18 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--voice", action="store_true", help="listen on the microphone")
     r.add_argument("--voice-file", help="use a 16-bit WAV file as the microphone")
     r.add_argument("--stt", help="speech-to-text spec, e.g. openai:gpt-4o-mini-transcribe")
+    r.add_argument("--continuous", action="store_true",
+                   help="hands-free session: the microphone stays open and every utterance is a new task "
+                        "(with --voice-file the file is the microphone)")
+    r.add_argument("--wake", metavar="WORD[,WORD]",
+                   help="continuous: only utterances with this wake word go to the agent (it is stripped)")
+    r.add_argument("--end-of-speech", type=float, default=0.8, metavar="SECONDS",
+                   help="continuous: silence that ends an utterance (default 0.8)")
+    r.add_argument("--idle-exit", type=float, default=120.0, metavar="SECONDS",
+                   help="continuous: exit after this long without speech (default 120, 0 = never)")
+    r.add_argument("--barge-ack", default="", metavar="TEXT",
+                   help="continuous: speak this when speech interrupts a task, e.g. 好的 (default: off)")
+    r.add_argument("--no-tts", action="store_true", help="continuous: do not speak the model's `say` replies")
     mode = r.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", default=True, help="print commands, inject nothing (default)")
     mode.add_argument("--live", action="store_true", help="inject real input")
@@ -859,6 +922,10 @@ def build_parser() -> argparse.ArgumentParser:
         serve.add_argument("--" + key)
     serve.add_argument("--runs-dir", help="write a JSONL timing log per app session here (local only)")
     serve.add_argument("--pointer", help="pointer lane for `point` lines: dexter or dexter:ws://host:port/ws")
+    serve.add_argument("--token", help="require this token on every connection (Authorization: Bearer or ?token=): "
+                        "32-128 hex chars, e.g. from `skywan remote pair`. Without it only loopback clients may connect")
+    serve.add_argument("--pair", action="store_true",
+                       help="require the token saved by `skywan remote pair` (minting one) until it expires")
     serve.set_defaults(func=cmd_serve)
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
@@ -876,6 +943,11 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--keep-running", action="store_true",
                    help="connect mode: stay alive after a handoff instead of exiting")
     c.set_defaults(func=cmd_companion)
+    # Extra subcommands live in skywan/cli_ext/*.py: a module that defines
+    # `register(subparsers, common)` is picked up automatically.
+    from .cli_ext import register_extensions
+
+    register_extensions(sub, common)
     return p
 
 
@@ -899,7 +971,8 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = "from Skywan.app (Keychain)" if src in supplied else "from this environment"
+        where = ("from Skywan.app (Keychain)" if src in supplied
+                 else "from the Keychain (`skywan keys`)" if src and "(Keychain)" in src else "from this environment")
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     return notes
 
@@ -925,13 +998,32 @@ def exit_with_app(stdin=None) -> None:
 
 
 def cmd_serve(args):
+    from . import remote
     from .server import serve
 
     cfg = _config_from_args(args)
     if getattr(args, "runs_dir", None):
         cfg.log_sessions = True
+    try:
+        gate, pair, minted = remote.serve_gate(getattr(args, "token", None), getattr(args, "pair", False), args.port)
+        remote.check_bind(args.host, gate)
+    except remote.RemoteError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     for note in serve_notes(cfg):
         print(f"note: {note}", flush=True)
+    if minted:
+        print(remote.pair_block(pair or {}), flush=True)
+    if gate is not None:
+        if pair:
+            until = time.strftime("%H:%M", time.localtime(pair["expires_at"]))
+            shown = f"pair code {remote.format_code(pair['code'])} (valid until {until})"
+        else:
+            shown = "bearer token"
+        print(f"remote: every connection presents the {shown} (Authorization: Bearer <token> or ?token=<token>)",
+              flush=True)
+        if not remote.is_loopback(args.host):
+            print(remote.unencrypted_warning(args.host), flush=True)
     if os.environ.get("SKYWAN_EXIT_WITH_APP") == "1":
         exit_with_app()
     if cfg.pointer and cfg.pointer.strip().lower() not in ("off", "none"):
@@ -946,7 +1038,10 @@ def cmd_serve(args):
     print(f"brain listening on ws://{args.host}:{args.port}/v1/session "
           f"(provider={cfg.provider} decider={cfg.decider})", flush=True)
     try:
-        asyncio.run(serve(args.host, args.port, cfg))
+        asyncio.run(serve(args.host, args.port, cfg, gate=gate))
+    except remote.RemoteError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except OSError as exc:
         # 48 on macOS, 98 on Linux; Windows sockets report WSAEADDRINUSE (10048).
         if exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", None)):

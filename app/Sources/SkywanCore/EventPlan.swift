@@ -184,7 +184,8 @@ public enum EventPlanner {
         case .open:
             return []  // done through NSWorkspace, not OS input events
         case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk,
-             .line, .arc, .polyline, .rect, .label, .eraseInk:
+             .line, .arc, .polyline, .rect, .label, .eraseInk, .platter,
+             .selectionRect, .selectionCopy, .selectionCut, .selectionPaste, .selectionClear:
             return []  // drawn on the overlay only: never an OS event
         }
     }

@@ -44,12 +44,14 @@ public struct SessionConfig {
 
 /// Where Guide showed something, in global points (for logs and tests).
 public struct GuideMark: Equatable, Sendable {
-    public var kind: String  // point | circle | arrow | highlight | clear | line | arc | polyline | rect | label | erase
+    public var kind: String  // point | circle | arrow | highlight | clear | line | arc | polyline | rect | label | erase | platter
+    ///  | selection (the rectangle, in `rect`) | selection copy | selection cut | selection paste (its point, if any) | selection clear
     public var point: CGPoint?
     public var rect: CGRect?
     public var label: String?
     /// Skydive ink: the line's options (nil when none were written), a
-    /// polyline's points, an arc's degrees and the id `erase` removes.
+    /// polyline's points, an arc's degrees and the id `erase` removes; a
+    /// platter's tint and corner radius ride in `style`.
     public var style: InkStyle?
     public var points: [CGPoint]?
     public var start: Int?
@@ -616,6 +618,21 @@ public final class ClientSession {
         case .label(let x, let y, let text, let style):
             guard let p = g(x, y) else { return nil }
             return GuideMark(kind: "label", point: p, rect: CGRect(origin: p, size: .zero), label: text, style: opts(style))
+        case .platter(let x1, let y1, let x2, let y2, let style):
+            guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
+            return GuideMark(kind: "platter", rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), style: opts(style))
+        case .selectionRect(let x1, let y1, let x2, let y2):
+            // The rectangle the selection is made in; the drawings it takes
+            // are found on the overlay, in global points like the rectangle.
+            guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
+            return GuideMark(kind: "selection", rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
+        case .selectionCopy: return GuideMark(kind: "selection copy")
+        case .selectionCut: return GuideMark(kind: "selection cut")
+        case .selectionPaste(let x, let y):
+            guard let x, let y else { return GuideMark(kind: "selection paste") }  // where they were
+            guard let p = g(x, y) else { return nil }
+            return GuideMark(kind: "selection paste", point: p, rect: CGRect(origin: p, size: .zero))
+        case .selectionClear: return GuideMark(kind: "selection clear")
         default:
             return nil
         }
@@ -634,6 +651,27 @@ public final class ClientSession {
             o.model.clearInk()
         case "erase":
             if let id = mark.inkID { o.model.erase(inkID: id) }
+        case "selection":
+            // Every drawing whose anchor lies in the rectangle; ants go
+            // around their union for as long as those drawings stay (at most
+            // ten seconds), or until `selection clear` or `clear`.
+            guard let r = mark.rect else { return }
+            let n = o.model.select(rect: r)
+            if let union = o.model.selectionBounds {
+                let latest = o.model.selectedInk.map(\.until).max() ?? BuddyModel.now + BuddyModel.selectionSeconds
+                o.model.draw(.init(shape: "ants", rect: union, color: color, until: min(BuddyModel.now + BuddyModel.selectionSeconds, latest)))
+            }
+            events.log("selection: \(n) drawing\(n == 1 ? "" : "s")")
+        case "selection copy":
+            let n = o.model.selectionCopy()
+            events.log("selection copy: \(n) drawing\(n == 1 ? "" : "s")")
+        case "selection cut":
+            let n = o.model.selectionCut()
+            events.log("selection cut: \(n) drawing\(n == 1 ? "" : "s")")
+        case "selection clear":
+            o.model.selectionClear()
+        case "selection paste":
+            paste(o, mapping: mapping, at: mark.point)
         case "point":
             if let p = mark.point { o.model.point(to: p) }
             if let label = mark.label, !label.isEmpty, let r = mark.rect {
@@ -650,8 +688,12 @@ public final class ClientSession {
             // Every other shape: the line's colour (else the theme's), fill,
             // width and id. `label` draws as text, or an SF Symbol when its
             // whole text is `[sf:name]`; text is never clipped, so it stays
-            // readable at a window edge. Width and size come in pixels and
-            // go to the overlay in points, like every length.
+            // readable at a window edge. Width, size and a platter's radius
+            // (24 px by default) come in pixels and go to the overlay in
+            // points, like every length. A platter's fill is its tint at 0.18
+            // (an explicit #RRGGBBAA alpha, times 0.6); the tint itself goes
+            // whole, for the hairline. Every shape remembers its line, for
+            // `selection copy` and `paste`.
             guard let r = mark.rect else { return }
             let style = mark.style ?? .plain
             func pt(_ v: Int?) -> CGFloat? { v.flatMap { n in mapping.map { CGFloat(Self.pxToPt(n, $0)) } } }
@@ -659,11 +701,49 @@ public final class ClientSession {
             let symbol = text.hasPrefix("[sf:")  // the parser accepted it as `[sf:name]`
             let shape = mark.kind == "label" ? (symbol ? "symbol" : "text") : mark.kind
             let textLike = shape == "text" || shape == "symbol"
+            let tray = shape == "platter"
+            let trayFill = style.tint.map { $0.color.opacity($0.a < 1 ? 0.6 : 0.18) }
             o.model.draw(.init(shape: shape, rect: r, color: style.color?.color ?? color, until: until,
                                text: mark.kind == "label" ? text : nil,
-                               clip: textLike ? nil : clip, fill: style.fill?.color, width: pt(style.width), size: pt(style.size),
-                               points: mark.points, start: mark.start, endAngle: mark.endAngle, inkID: style.id))
+                               clip: textLike ? nil : clip, fill: tray ? trayFill : style.fill?.color, width: pt(style.width), size: pt(style.size),
+                               points: mark.points, start: mark.start, endAngle: mark.endAngle, inkID: style.id,
+                               tint: style.tint?.color, radius: tray ? pt(style.radius ?? 24) : nil, command: c.inkLine))
         }
+    }
+
+    /// `selection paste [X Y]`: the clipboard's lines drawn again, moved so
+    /// the union's top-left lands on the point (else where they were); each
+    /// `id NAME` becomes the first free `NAME-2`, `NAME-3`... With an empty
+    /// clipboard nothing is drawn.
+    func paste(_ o: OverlayController, mapping: Mapping?, at target: CGPoint?) {
+        let items = o.model.clipboard
+        guard !items.isEmpty else { events.log("selection paste: nothing on the clipboard"); return }
+        var dx = 0, dy = 0
+        if let target, let m = mapping {
+            let union = items.dropFirst().reduce(items[0].bounds) { $0.union($1.bounds) }
+            if let u = m.toShot(Double(union.minX), Double(union.minY)), let t = m.toShot(Double(target.x), Double(target.y)) {
+                dx = t.x - u.x
+                dy = t.y - u.y
+            }
+        }
+        var used = Set(o.model.ink.compactMap(\.inkID))
+        var n = 0
+        for item in items {
+            guard let line = CommandParser.parse(item.command)?.command else { continue }
+            let moved = line.pasted(dx: dx, dy: dy) { base in
+                var k = 2
+                while true {
+                    let suffix = "-\(k)"
+                    let id = String(base.prefix(32 - suffix.count)) + suffix  // ids stay at most 32 characters
+                    if !used.contains(id) { used.insert(id); return id }
+                    k += 1
+                }
+            }
+            guard let moved else { continue }
+            show(moved, mapping: mapping, outcome: ExecOutcome(ok: true, via: "overlay"))
+            n += 1
+        }
+        events.log("selection paste: \(n) drawing\(n == 1 ? "" : "s")\(target == nil ? "" : " moved by \(dx),\(dy)")")
     }
 
     // MARK: - Commands

@@ -1,8 +1,8 @@
-"""The Skydive ink grammar: line, circle options, arc, polyline, rect, label, erase."""
+"""The Skydive ink grammar: line, circle options, arc, polyline, rect, label, erase, platter, selection."""
 import pytest
 
 from skywan.commands import (
-    GUIDE_VERBS, INK_VERBS, MAX_INK_LABEL_CHARS, MAX_INK_POINTS, NORM1000, SHOW_VERBS,
+    GUIDE_VERBS, INK_COORD_VERBS, INK_VERBS, MAX_INK_LABEL_CHARS, MAX_INK_POINTS, MAX_INK_RADIUS, NORM1000, SHOW_VERBS,
     Command, LineParser, Rejected, format_command, parse_all, parse_line,
 )
 
@@ -100,12 +100,83 @@ def test_erase():
 
 def test_ink_prefix_and_prose():
     for line in ("ink line 1 2 3 4", "ink arc 1 1 5 0 90", "ink polyline 1 1 2 2", "ink rect 1 1 2 2",
-                 'ink label 1 1 "x"', "ink erase id a", "ink clear"):
+                 'ink label 1 1 "x"', "ink erase id a", "ink clear", "ink platter 1 1 9 9",
+                 "ink selection 1 1 9 9", "ink selection copy", "ink selection paste 5 5"):
         assert cmd(line).verb == line.split()[1], line
     for prose in ("Line them up", "Arc the ball", "Polyline the route", "Rect the window", "Label the button",
-                      "Erase the drawings", "Arc the ball over the fence"):
+                      "Erase the drawings", "Arc the ball over the fence", "Platter of sandwiches", "Selection of the finest"):
         assert cmd(prose) is None, prose
     bad("ink wiggle 1 2", "ink needs")
+
+
+# ------------------------------------------------------------------ platter
+def test_platter():
+    # Corners in either order: stored top-left then bottom-right; nothing else unless written.
+    assert cmd("platter 10 20 300 400").args == {"x1": 10, "y1": 20, "x2": 300, "y2": 400}
+    assert cmd("platter 300 400 10 20").args == {"x1": 10, "y1": 20, "x2": 300, "y2": 400}
+    assert cmd("- platter 300, 400, 10, 20 tint blue id tray radius 12").args == {
+        "x1": 10, "y1": 20, "x2": 300, "y2": 400, "tint": "blue", "radius": 12, "id": "tray",
+    }
+    # The tint keeps the alpha of a #RRGGBBAA colour (the overlay fades it); names and #RRGGBB are opaque.
+    assert cmd("platter 10 20 300 400 tint #FF880080").args["tint"] == "#ff880080"
+    assert cmd("platter 10 20 300 400 tint white").args["tint"] == "white"
+    # Radius 0-200 pixels; 0 is a written radius (square corners), not "absent".
+    assert cmd("platter 10 20 300 400 radius 0").args["radius"] == 0
+    assert cmd("platter 10 20 300 400 radius 200").args["radius"] == MAX_INK_RADIUS
+    assert "radius" not in cmd("platter 10 20 300 400").args
+    assert cmd("ink platter 10 20 300 400").verb == "platter"
+
+
+def test_platter_rules():
+    bad("platter 10 20 300 400 width 3", "platter takes no width")
+    bad("platter 10 20 300 400 size 12", "platter takes no size")
+    bad("platter 10 20 300 400 fill red", "platter takes no fill")
+    bad("platter 10 20 300 400 stroke red", "platter takes no stroke")
+    bad("platter 10 20 300 400 red", "platter takes its colour as tint COLOR")
+    bad("platter 10 20 300 400 radius 201", "radius must be 0-200 pixels")
+    bad("platter 10 20 300 400 radius -1", "radius must be 0-200 pixels")
+    bad("platter 10 20 300 400 radius", "platter: radius needs a value")
+    bad("platter 10 20 300 400 tint", "platter: tint needs a value")
+    bad("platter 10 20 300 400 tint nope", "unknown color 'nope'")
+    bad("platter 10 20 300 400 sideways", "unknown platter option 'sideways': options: tint COLOR, radius N, id NAME")
+    bad("platter 10 20 300 400 id box.1", "id must match")
+    bad("platter 10 20 300", "platter needs X1 Y1 X2 Y2")
+    bad("platter 10 20 10 400", "platter needs two different corners")
+    bad("platter 10 20 300 20", "platter needs two different corners")
+    bad("platter 10 20 300 800", "platter corner outside screenshot")
+    assert cmd("platter abc 20 300 400") is None  # no coordinates: prose, like the other ink verbs
+
+
+# ----------------------------------------------------------------- selection
+def test_selection():
+    # The rectangle: corners in either order, stored top-left then bottom-right.
+    assert cmd("selection 10 20 300 400").args == {"x1": 10, "y1": 20, "x2": 300, "y2": 400}
+    assert cmd("selection 300 400 10 20").args == {"x1": 10, "y1": 20, "x2": 300, "y2": 400}
+    for op in ("copy", "cut", "clear"):
+        assert cmd(f"selection {op}").args == {"op": op}
+    assert cmd("selection paste").args == {"op": "paste"}
+    assert cmd("selection paste 100 200").args == {"op": "paste", "x": 100, "y": 200}
+    assert cmd("ink selection cut").args == {"op": "cut"}
+    # Only the rectangle and `paste X Y` are coordinate lines (stale checks, grid conversion).
+    assert "selection" not in INK_COORD_VERBS
+
+
+def test_selection_rules():
+    bad("selection copy 5", "selection copy takes no coordinates")
+    bad("selection cut 1 2", "selection cut takes no coordinates")
+    bad("selection clear 1 2 3 4", "selection clear takes no coordinates")
+    bad("selection paste 5", "selection paste takes X Y, or nothing")
+    bad("selection paste 5 6 7", "selection paste takes X Y, or nothing")
+    bad("selection paste a b", "selection paste takes X Y, or nothing")
+    bad("selection paste 5000 1", "selection paste point 5000,1 outside screenshot")
+    bad("selection 1 2 3", "selection needs X1 Y1 X2 Y2")
+    bad("selection 1 2 3 4 5", "selection needs X1 Y1 X2 Y2")
+    bad("selection 1 2 3 foo", "selection needs X1 Y1 X2 Y2")
+    bad("selection 1 2 1 4", "selection needs two different corners")
+    bad("selection 1 2 3000 4", "selection corner outside screenshot")
+    usage = "selection needs X1 Y1 X2 Y2, or selection copy | cut | paste [X Y] | clear"
+    bad("selection wiggle", usage)
+    bad("selection", usage)
 
 
 # --------------------------------------------------------------- rejections
@@ -186,9 +257,11 @@ def test_line_rules():
 
 # ------------------------------------------------------------- grammar wiring
 def test_new_verbs_are_guide_safe_show_verbs():
-    assert {"line", "arc", "polyline", "rect", "label", "erase"} <= INK_VERBS <= GUIDE_VERBS
+    assert {"line", "arc", "polyline", "rect", "label", "erase", "platter", "selection"} <= INK_VERBS <= GUIDE_VERBS
     assert INK_VERBS <= SHOW_VERBS
-    for line in ("line 1 1 9 9", "arc 5 5 4 0 90", "polyline 1 1 9 9", "rect 1 1 9 9", 'label 5 5 "x"', "erase", "erase id a"):
+    for line in ("line 1 1 9 9", "arc 5 5 4 0 90", "polyline 1 1 9 9", "rect 1 1 9 9", 'label 5 5 "x"', "erase", "erase id a",
+                 "platter 1 1 9 9", "selection 1 1 9 9", "selection copy", "selection cut", "selection paste", "selection paste 5 5",
+                 "selection clear"):
         c = cmd(line)
         assert isinstance(c, Command) and c.verb in GUIDE_VERBS, line
 
@@ -197,6 +270,8 @@ def test_new_verbs_are_guide_safe_show_verbs():
     "line 10 20 300 400 #FF8800 width 6 id a-1", "circle 40 18 12 fill pink width 3", "arc 100 100 50 -90 180 green width 4",
     "polyline 10 10 50 80 90 10 purple width 2 id zig", "rect 300 400 10 20 orange fill #00000080 id box",
     'label 100 200 "Click \\"here\\" now" red size 24', "erase", "erase id box_1", "circle 40 18 12",
+    "platter 10 20 300 400", "platter 300 400 10 20 tint #FF880080 radius 0 id tray", "platter 10 20 300 400 radius 200 tint blue",
+    "selection 10 20 300 400", "selection copy", "selection cut", "selection paste", "selection paste 100 200", "selection clear",
 ])
 def test_format_command_round_trips(line):
     c = cmd(line)
@@ -220,6 +295,17 @@ def test_grid_space_converts_the_new_shapes():
     assert circle.args == {"x": 500, "y": 250, "r": 75, "width": 3}
     assert poly.raw == "polyline 0 0 999 499 500 0" and poly.as_written == "polyline 0 0 1000 1000 500 0"
     assert label.raw == 'label 100 100 "Hi" size 15'
+
+
+def test_grid_space_converts_platter_and_selection():
+    # Same 1000 x 500 frame: x by 1, y by 0.5, lengths by the mean side (750); a bare `selection copy` is left alone.
+    p = LineParser(width=1000, height=500, space=NORM1000)
+    platter, rect, paste, copy_ = p.feed("platter 0 0 200 200 radius 100\nselection 0 0 200 200\nselection paste 500 500\nselection copy\n")
+    assert platter.args == {"x1": 0, "y1": 0, "x2": 200, "y2": 100, "radius": 75}
+    assert platter.raw == "platter 0 0 200 100 radius 75" and platter.as_written == "platter 0 0 200 200 radius 100"
+    assert rect.args == {"x1": 0, "y1": 0, "x2": 200, "y2": 100} and rect.raw == "selection 0 0 200 100"
+    assert paste.args == {"op": "paste", "x": 500, "y": 250} and paste.as_written == "selection paste 500 500"
+    assert copy_.args == {"op": "copy"} and copy_.raw == "selection copy"
 
 
 def test_streamed_commands_and_prose():

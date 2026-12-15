@@ -120,7 +120,8 @@ def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
     assert "-w" not in keychain_call and "-g" not in keychain_call  # never reads the secret
     assert keychain_call[keychain_call.index("-s") + 1] == "ai.skywan.test"
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
-    assert lines[0] == "Selected model: openrouter:x/y. Its key OPENROUTER_API_KEY is NOT set in this terminal."
+    assert lines[0] == ("Selected model: openrouter:x/y. Its key OPENROUTER_API_KEY is NOT set in this terminal "
+                        "(export it or `skywan keys set openrouter`).")
     assert "saved in the Keychain" in lines[1] and "only to the brain the app starts" in lines[1]
 
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)

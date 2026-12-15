@@ -4,10 +4,15 @@ POSIX uses a unix socket in ~/.skywan (0700). Windows has no asyncio unix
 server, so there the control channel is a loopback TCP port; its port and a
 random per-run token go to ~/.skywan/control-<port>.json, protected by the
 user profile's ACLs, and every request must carry that token.
+
+Remote clients (another Mac) are let in by a bearer token on the WebSocket
+upgrade, before any session exists: `serve --token HEX` or `serve --pair`
+(see skywan/remote.py). Without one, the brain listens on loopback only.
 """
 
 import asyncio
 import hmac
+import http
 import json
 import os
 import secrets
@@ -19,6 +24,7 @@ from pathlib import Path
 from websockets.asyncio.server import serve as listen
 from websockets.exceptions import ConnectionClosed
 
+from ..remote import TokenGate, check_bind, token_from_request
 from .dispatch import DryRunOnly
 from .session import Session
 
@@ -46,7 +52,8 @@ class Hub:
         self.sessions = set()
 
     async def websocket(self, ws):
-        if ws.request.path != "/v1/session":
+        # `?token=<pairing token>` may follow the path (remote clients).
+        if ws.request.path.partition("?")[0] != "/v1/session":
             await ws.close(1008, "expected /v1/session")
             return
         s = Session(self.cfg, ws)
@@ -153,10 +160,33 @@ async def _start_windows_control(hub, path):
     return _WindowsControl(server, path)
 
 
-async def serve(host, port, cfg):
+def require_token(gate):
+    """`process_request` hook: a 401 before the upgrade unless the request
+    presents the gate's token (`Authorization: Bearer` or `?token=`)."""
+    if gate is None:
+        return None
+
+    def process_request(connection, request):
+        if gate.accepts(token_from_request(request.headers, request.path)):
+            return None
+        response = connection.respond(http.HTTPStatus.UNAUTHORIZED, "unauthorized: skywan needs its pairing token\n")
+        response.headers["WWW-Authenticate"] = 'Bearer realm="skywan"'
+        return response
+
+    return process_request
+
+
+async def serve(host, port, cfg, token=None, gate=None):
+    """token: a fixed bearer token. gate: a remote.TokenGate or PairFileGate.
+    With either, every connection must present it; without, the brain accepts
+    loopback clients only, as before, and asks for nothing."""
+    check_bind(host, token, gate)
+    gate = gate or (TokenGate(token) if token else None)
     hub = Hub(cfg)
     path = socket_path(port)
-    async with listen(hub.websocket, host, port, max_size=8 << 20, origins=[None]):
+    async with listen(
+        hub.websocket, host, port, max_size=8 << 20, origins=[None], process_request=require_token(gate)
+    ):
         if sys.platform == "win32":
             control = await _start_windows_control(hub, path)
         else:

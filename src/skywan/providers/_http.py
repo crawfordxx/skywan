@@ -13,7 +13,7 @@ from ..redact import redact
 from .base import ProviderError, StreamTiming
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
-USER_AGENT = "skywan/0.3"
+USER_AGENT = "skywan/0.4"
 
 # base URL -> (event loop, pooled client). An httpx.AsyncClient belongs to
 # the loop that first used it (its pool holds loop-owned sockets and locks),

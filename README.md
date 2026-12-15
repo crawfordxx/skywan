@@ -70,6 +70,14 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Host embedding protocol (settings socket, as Skydive) | ✅ 0.3 | `skywan companion`, `protocol/skywan-companion-protocol.md`, Electron host example |
 | Skydive-style UI (Blossom dock tile, glass composer, indigo gradient, new icon) | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
 | Overlay-only tasks are no longer redone by step_done | ✅ 0.3 | ink lives outside the app frame; fix verified live |
+| Top-of-screen composer (tap ⌃Space to open, hold still talks) | ✅ 0.4 | Skydive / ChatGPT-style glass bar; Enter sends, Esc closes; the menu-bar icon toggles the dialog |
+| `skywan://composer` / `ask?text=` / `popover` / `stop` / `close` deep links | ✅ 0.4 | any web page or app can summon Skywan; see [docs/embedding.md](docs/embedding.md) |
+| Bring your own key: `skywan keys set glm` (Keychain, shared by CLI and app) | ✅ 0.4 | Zhipu personal or Coding Plan keys, OpenAI, ...; environment wins |
+| Continuous voice session `--continuous` (VAD, wake word, barge-in, idle exit) | ✅ 0.4 | works with any chat model; tested with GLM 5.4 + local Whisper |
+| Local Whisper transcription `--stt whisper:small` (no key, offline) | ✅ 0.4 | openai-whisper / mlx_whisper / whisper-cli; simplified-Chinese nudge |
+| Remote control of another Mac: `skywan remote pair` + `serve --pair` + token | ✅ 0.4 | 10-minute pair code, Bearer or `?token=`, 401 otherwise; SSH tunnel example |
+| Ink: platter tray + selection copy/cut/paste | ✅ 0.4 | GLM 5.4 ran `selection copy` → `selection paste` live |
+| GitHub Actions: a tag builds and attaches Skywan.app | ✅ 0.4 | optional Developer ID signing and notarization |
 | Realtime voice + video-grade screen stream (WebRTC) | 🔜 0.4 | OpenAI Realtime / Gemini Live / your own endpoint |
 | Remote control of another Mac | 🔜 0.5 | pairing code + fragmented stream |
 
@@ -108,6 +116,33 @@ circle X Y R        arrow X1 Y1 X2 Y2   highlight X Y W H    clear
 
 A phrase with 然后 / 再 / 并 / 之后 or and / then / to is a task and goes to the model.
 
+## Voice: push to talk, or a continuous session
+
+```bash
+skywan keys set glm                            # paste your own Zhipu key (Coding Plan seats work); stored in the Keychain
+skywan run --voice --provider glm:glm-5.4 --stt whisper:small          # hold ⌃Space to talk
+skywan run --voice --continuous --wake skywan --stt whisper:small \
+  --provider glm:glm-5.4 --decider structured:glm:glm-5.4              # mic always on: wake word, acts while you talk, speech interrupts, idle exit
+```
+
+In a continuous session instant commands ("scroll down", "打开 Safari") skip the model; everything else goes to the planner; "停 / stop / wait" cancels; `--idle-exit 120` ends the session after silence; Esc ×2 always stops. Local Whisper needs no key (`pip install openai-whisper`); GLM's `glm-asr` needs a separate resource pack.
+
+## Control another Mac
+
+```bash
+# Mac A (the brain)
+skywan remote pair          # 6-digit code (10 min), LAN IP, skywan://pair?... link
+skywan serve --pair
+# Mac B (its screen goes to A, commands run on B)
+skywan-client connect --brain ws://<A's IP>:8765 --token <token> --mode drive --drive-consent
+```
+
+Over the internet use an SSH tunnel or Tailscale: `ssh -L 8765:127.0.0.1:8765 macA`, then connect to `ws://127.0.0.1:8765` (no token). Details: [docs/remote.md](docs/remote.md).
+
+## Embed it in your app
+
+A web page can summon Skywan with one link, `skywan://ask?text=open%20Safari`; Electron and native shells use the companion settings-socket protocol (Skydive's); callwan-ui ships a `skywan-composer` component. See [docs/embedding.md](docs/embedding.md).
+
 ## Command line
 
 ```bash
@@ -138,8 +173,7 @@ While it runs, screen frames, your voice and the target app's accessibility text
 
 ## Roadmap
 
-- 0.4 realtime voice + video-grade screen stream (WebRTC), Live mode on OpenAI Realtime; multi-display composite with thumbnails
-- 0.5 remote control of another Mac; teach-by-recording; signed and notarized downloads
+- 0.5 WebRTC full-duplex voice + video-grade screen stream (OpenAI Realtime / Gemini Live); multi-display composite with thumbnails; teach by recording
 
 ## License
 

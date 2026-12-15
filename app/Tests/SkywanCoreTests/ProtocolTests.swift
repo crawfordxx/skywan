@@ -76,4 +76,22 @@ import Testing
         #expect(throws: MediaFrame.DecodeError.tooShort) { try MediaFrame.decode(Data([1, 2])) }
         #expect(throws: MediaFrame.DecodeError.unknownKind(9)) { try MediaFrame.decode(Data(repeating: 9, count: 13)) }
     }
+
+    @Test func brainURLAddsThePairingTokenAsAQuery() {
+        // `--brain host:port` gains /v1/session; without a token nothing else changes.
+        #expect(Skywan.brainURL("ws://192.168.1.23:8765")?.absoluteString == "ws://192.168.1.23:8765/v1/session")
+        #expect(Skywan.brainURL(" ws://127.0.0.1:8765/ ")?.absoluteString == "ws://127.0.0.1:8765/v1/session")
+        // The token (`skywan remote pair` on the other Mac) travels as ?token=;
+        // the brain checks it on the upgrade and answers 401 without it.
+        #expect(Skywan.brainURL("ws://192.168.1.23:8765", token: "ab12")?.absoluteString
+                == "ws://192.168.1.23:8765/v1/session?token=ab12")
+        // A full endpoint keeps its path and query; the token is appended.
+        #expect(Skywan.brainURL("wss://brain.example:9000/v1/session?x=1", token: "ab12")?.absoluteString
+                == "wss://brain.example:9000/v1/session?x=1&token=ab12")
+        // An empty token adds nothing; anything but a ws:// or wss:// address is no brain.
+        #expect(Skywan.brainURL("ws://127.0.0.1:8765", token: "")?.absoluteString == "ws://127.0.0.1:8765/v1/session")
+        #expect(Skywan.brainURL("http://127.0.0.1:8765", token: "ab12") == nil)
+        #expect(Skywan.brainURL("skywan://pair?host=x", token: "ab12") == nil)
+        #expect(Skywan.brainURL("not a url", token: "ab12") == nil)
+    }
 }

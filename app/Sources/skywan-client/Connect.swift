@@ -12,9 +12,14 @@ enum Connect {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         var cfg = SessionConfig()
+        // --token: the pairing token of a brain on another Mac (`skywan remote pair`
+        // there, `skywan remote connect` here prints the full command). It goes
+        // on the URL as ?token=; the brain answers 401 without it.
+        let token = args.options["token"]
         if let b = args.options["brain"] {
-            let s = b.contains("/v1/") ? b : b.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/v1/session"
-            guard let u = URL(string: s) else { fail("bad --brain URL") }
+            guard let u = Skywan.brainURL(b, token: token) else { fail("bad --brain URL") }
+            cfg.brainURL = u
+        } else if let t = token, let u = Skywan.brainURL(Skywan.defaultBrainURL, token: t) {
             cfg.brainURL = u
         }
         cfg.mode = args.mode(default: .background)

@@ -1,0 +1,59 @@
+# Release: on a v* tag, build Skywan.app on a clean Mac runner and attach it
+# to a GitHub Release. Ad-hoc signed by default (users right-click > Open the
+# first time). With Apple credentials in secrets, sign with a Developer ID and
+# notarize instead:
+#   SKYWAN_SIGN_ID     "Developer ID Application: Name (TEAMID)"
+#   APPLE_TEAM_ID, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_KEYCHAIN_PWD
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach Skywan.app (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Toolchain
+        run: |
+          sw_vers
+          swift --version
+          python3 --version
+      - name: Build brain + Skywan.app (release)
+        env:
+          SKYWAN_SIGN_ID: ${{ secrets.SKYWAN_SIGN_ID }}
+        run: scripts/install.sh
+      - name: Notarize (only when Apple credentials are in secrets)
+        if: env.APPLE_ID != '' && env.APPLE_TEAM_ID != ''
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          ditto -c -k --keepParent app/build/Skywan.app Skywan.zip
+          xcrun notarytool submit Skywan.zip --wait --team-id "$APPLE_TEAM_ID" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD"
+          xcrun stapler staple app/build/Skywan.app
+      - name: Package
+        run: |
+          ditto -c -k --keepParent app/build/Skywan.app Skywan.app.zip
+          ditto -c -k --keepParent app/build/FixtureApp.app FixtureApp.app.zip
+          cp app/build/skywan-client skywan-client
+          shasum -a 256 Skywan.app.zip FixtureApp.app.zip skywan-client > SHA256SUMS
+          cat SHA256SUMS
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          gh release create "$TAG" --title "Skywan $TAG" --generate-notes || true
+          gh release upload "$TAG" Skywan.app.zip FixtureApp.app.zip skywan-client SHA256SUMS --clobber
