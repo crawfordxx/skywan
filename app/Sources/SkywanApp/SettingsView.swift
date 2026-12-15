@@ -86,6 +86,8 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
+                Toggle("Show \"Screen → company\" text in the menu bar", isOn: $state.menuBarText)
+                    .help("On a crowded menu bar the text can push the icon out of sight; the sentence is always in the icon's tooltip.")
                 Toggle("Keep the bar on screen until I close it (Esc)", isOn: $state.composerStays)
                     .help("Off: the bar also goes away when you click another app. On: it stays on top and follows the pointer across displays.")
                 HStack {

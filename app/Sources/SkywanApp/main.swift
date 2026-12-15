@@ -130,9 +130,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let item = statusItem, let b = item.button else { return }
         let word = state.label == .idle ? "" : ", \(state.label.word)"
         if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
+            // Icon only by default: on a crowded menu bar a wide text item gets
+            // pushed out of sight. The sentence stays in the tooltip and the
+            // accessibility label; Settings can bring the text back.
+            if state.menuBarText {
+                item.length = NSStatusItem.variableLength
+                b.imagePosition = .imageLeading
+                b.title = " " + state.menuBarTitle
+            } else {
+                item.length = NSStatusItem.squareLength
+                b.imagePosition = .imageOnly
+                b.title = ""
+            }
+            b.image = StatusIcon.image(running: true)  // the dot: frames are leaving this Mac
             b.toolTip = "\(state.sendingText). Hold \(Skywan.talkShortcut) to talk."
             b.setAccessibilityLabel("Skywan\(word). \(state.sendingText)")
         } else {

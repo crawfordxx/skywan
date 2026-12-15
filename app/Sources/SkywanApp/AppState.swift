@@ -67,6 +67,9 @@ final class AppState: ObservableObject {
     /// Keep the top bar on screen until Esc or `skywan://close` (default: it
     /// also goes away when another app is clicked, like Spotlight).
     @Published var composerStays: Bool { didSet { defaults.set(composerStays, forKey: "composerStays") } }
+    /// Show "Screen → <company>" next to the menu-bar icon while connected
+    /// (off: icon only, with the sentence as tooltip and accessibility label).
+    @Published var menuBarText: Bool { didSet { defaults.set(menuBarText, forKey: "menuBarText") } }
     /// The Blossom in the Dock: a petal that brightens with the voice and
     /// turns with the companion's state. On by default only when Skywan shows
     /// a Dock icon; turning it on gives a menu-bar-only Skywan one.
@@ -165,6 +168,7 @@ final class AppState: ObservableObject {
         composerTap = d.object(forKey: "composerTap") as? Bool ?? true
         composerTopOffset = d.object(forKey: "composerTopOffset") as? Double ?? 12
         composerStays = d.object(forKey: "composerStays") as? Bool ?? false
+        menuBarText = d.object(forKey: "menuBarText") as? Bool ?? false
         blossomDockTile = d.object(forKey: BlossomDockTile.settingKey) as? Bool ?? (NSApp?.activationPolicy() == .regular)
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeSkywan = d.bool(forKey: "seeSkywan")

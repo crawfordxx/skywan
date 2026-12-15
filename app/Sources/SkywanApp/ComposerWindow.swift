@@ -152,6 +152,9 @@ struct ComposerBar: View {
         .frame(width: Self.width, height: Self.height)
         .glassPlatter(material: .hudWindow)
         .onAppear { DispatchQueue.main.async { focused = true } }
+        // ⌘Q with the bar focused closes the bar (as a text field user expects),
+        // not the whole app; ⌘Q elsewhere still quits Skywan.
+        .background(Button("Close") { close() }.keyboardShortcut("q", modifiers: .command).opacity(0).frame(width: 0, height: 0))
     }
 
     private var hint: String {

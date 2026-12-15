@@ -58,3 +58,9 @@ Skydive parity, phase 3.
 
 - Top bar follows the pointer across displays (checked 4×/s while visible) and no longer vanishes when the panel resigns key; new setting "Keep the bar on screen until I close it (Esc)" keeps it on top across apps (`composerStays`).
 - Freefall removed from this Mac in favour of Skywan at /Applications/Skywan.app (not a code change; noted for the install notes).
+
+## 0.5.2 — 2026-12-15
+
+- Menu-bar item is icon-only while connected (a crowded menu bar pushed the wide "Screen → company" text off screen); the sentence stays in the tooltip and accessibility label, and Settings → General can bring the text back.
+- ⌘Q with the top bar focused closes the bar instead of quitting Skywan.
+- Signed locally with a self-signed "Skywan Local" code-signing identity so Screen Recording / Accessibility grants survive rebuilds (`SKYWAN_SIGN_ID="Skywan Local" scripts/bundle.sh`).
