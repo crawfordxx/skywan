@@ -75,7 +75,7 @@ skywan run --live    --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --t
 | 宿主嵌入协议（设置套接字，Skydive 同款） | ✅ 0.3 | `skywan companion`，`protocol/skywan-companion-protocol.md`，含 Electron 宿主示例 |
 | Skydive 风格 UI（Blossom Dock 花瓣、玻璃 Composer、靛蓝渐变、新图标） | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
 | 只画不改的任务不再被 step_done 反复重做 | ✅ 0.3 | 墨迹在 App 帧之外，验证看不见；实测修复 |
-| 屏幕顶部输入框（⌃Space 轻点打开，按住仍为说话） | ✅ 0.4 | Skydive / ChatGPT 同款玻璃条，Enter 发送、Esc 关闭；菜单栏图标点击开合对话框 |
+| 屏幕顶部输入框（⌃Space 轻点打开，按住仍为说话） | ✅ 0.4 | Skydive / ChatGPT 同款玻璃条，Enter 发送、Esc 关闭；菜单栏图标点击开合对话框；0.5.1 跟随鼠标跨显示器，可设"常驻直到关闭" |
 | `skywan://composer / ask?text= / popover / stop / close` 深度链接 | ✅ 0.4 | 任何网页或 App 一键唤起 Skywan，见 [docs/embedding.md](docs/embedding.md) |
 | 自带 key：`skywan keys set glm`（Keychain，CLI 与 App 共用） | ✅ 0.4 | 智谱个人 key / Coding Plan 席位、OpenAI 等都可；环境变量优先 |
 | 连续语音会话 `--continuous`（VAD、唤醒词、打断、闲置退出） | ✅ 0.4 | 任意对话模型都能用；GLM 5.4 + 本地 Whisper 实测 |

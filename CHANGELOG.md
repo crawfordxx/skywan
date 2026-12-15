@@ -53,3 +53,8 @@ Skydive parity, phase 3.
 - A task left active by an earlier run is marked `stopped` when a new run starts (TaskStore schema gains the status, with a one-time migration of old databases); it no longer appears in the planner's task list. Seen live: GLM answered the stale task instead of the new one.
 - CI: deterministic Blossom tile test (no live clock in tests), the companion second-client test tolerates ECONNRESET on Linux, the test-token gitleaks finding is ignored via `.gitleaksignore`.
 - Tests: 199 Swift, ~770 Python.
+
+## 0.5.1 — 2026-12-15
+
+- Top bar follows the pointer across displays (checked 4×/s while visible) and no longer vanishes when the panel resigns key; new setting "Keep the bar on screen until I close it (Esc)" keeps it on top across apps (`composerStays`).
+- Freefall removed from this Mac in favour of Skywan at /Applications/Skywan.app (not a code change; noted for the install notes).

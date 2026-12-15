@@ -70,7 +70,7 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Host embedding protocol (settings socket, as Skydive) | ✅ 0.3 | `skywan companion`, `protocol/skywan-companion-protocol.md`, Electron host example |
 | Skydive-style UI (Blossom dock tile, glass composer, indigo gradient, new icon) | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
 | Overlay-only tasks are no longer redone by step_done | ✅ 0.3 | ink lives outside the app frame; fix verified live |
-| Top-of-screen composer (tap ⌃Space to open, hold still talks) | ✅ 0.4 | Skydive / ChatGPT-style glass bar; Enter sends, Esc closes; the menu-bar icon toggles the dialog |
+| Top-of-screen composer (tap ⌃Space to open, hold still talks) | ✅ 0.4 | Skydive / ChatGPT-style glass bar; Enter sends, Esc closes; the menu-bar icon toggles the dialog; 0.5.1 follows the pointer across displays, optional "stays until closed" |
 | `skywan://composer` / `ask?text=` / `popover` / `stop` / `close` deep links | ✅ 0.4 | any web page or app can summon Skywan; see [docs/embedding.md](docs/embedding.md) |
 | Bring your own key: `skywan keys set glm` (Keychain, shared by CLI and app) | ✅ 0.4 | Zhipu personal or Coding Plan keys, OpenAI, ...; environment wins |
 | Continuous voice session `--continuous` (VAD, wake word, barge-in, idle exit) | ✅ 0.4 | works with any chat model; tested with GLM 5.4 + local Whisper |

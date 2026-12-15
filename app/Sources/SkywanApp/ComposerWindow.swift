@@ -10,6 +10,8 @@ import SwiftUI
 final class ComposerWindow: NSObject, NSWindowDelegate {
     let state: AppState
     private(set) var window: ComposerPanel?
+    private var followTimer: Timer?
+    private var lastDisplay: CGDirectDisplayID = 0
 
     init(state: AppState) {
         self.state = state
@@ -23,12 +25,49 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
     func show() {
         let w = window ?? makeWindow()
         window = w
+        w.hidesOnDeactivate = !state.composerStays
+        lastDisplay = 0
         position(w)
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: false)
+        startFollowing()
     }
 
-    func hide() { window?.orderOut(nil) }
+    func hide() {
+        stopFollowing()
+        window?.orderOut(nil)
+    }
+
+    /// The bar follows the pointer: moving to another display moves the bar
+    /// there (checked 4 times a second while it is visible), so it is always
+    /// on the screen you are looking at.
+    private func startFollowing() {
+        stopFollowing()
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in self?.followMouse() }
+        RunLoop.main.add(t, forMode: .common)
+        followTimer = t
+    }
+
+    private func stopFollowing() {
+        followTimer?.invalidate()
+        followTimer = nil
+    }
+
+    private func followMouse() {
+        guard let w = window, w.isVisible else { return stopFollowing() }
+        // The display under the pointer (AppKit coordinates, bottom-left origin).
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
+        let did = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+        guard did != 0, did != lastDisplay else { return }
+        let first = lastDisplay == 0
+        lastDisplay = did
+        if !first { position(w) }  // the pointer changed display: the bar moves there
+    }
+
+    // Hiding when another app is clicked comes from hidesOnDeactivate; resigning
+    // key alone must not hide the bar (a non-activating panel resigns key as
+    // soon as the pointer moves, which made it vanish while the user looked at it).
 
     private func makeWindow() -> ComposerPanel {
         let w = ComposerPanel(contentRect: NSRect(x: 0, y: 0, width: ComposerBar.width, height: ComposerBar.height),
@@ -38,7 +77,9 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
         w.backgroundColor = .clear
         w.hasShadow = true
         w.level = .floating
-        w.hidesOnDeactivate = true  // clicking another app puts the bar away
+        // Transient by default (clicking another app puts it away, like Spotlight);
+        // "stays until closed" keeps it on top across apps and displays.
+        w.hidesOnDeactivate = !state.composerStays
         w.isMovableByWindowBackground = false
         w.isReleasedWhenClosed = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]

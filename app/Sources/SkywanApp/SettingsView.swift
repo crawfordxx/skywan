@@ -86,6 +86,8 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
+                Toggle("Keep the bar on screen until I close it (Esc)", isOn: $state.composerStays)
+                    .help("Off: the bar also goes away when you click another app. On: it stays on top and follows the pointer across displays.")
                 HStack {
                     Text("Bar distance below the menu bar")
                     Spacer()
