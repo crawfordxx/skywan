@@ -65,9 +65,11 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Local `open` command | ✅ 0.2 | Home folders, paths, apps by name (LaunchServices) |
 | Planner prompt tuned for GLM | ✅ 0.2 | `open` in the command table, "act, don't narrate", few-shot examples |
 | Freefall compatibility | ✅ 0.2 | `FREEFALL_*` env vars, `~/.config/freefall/config.toml`, `freefall` command alias |
-| Skydive ink grammar (line/arc/polyline/rect/label/selection) | 🔜 0.3 | see [Skydive parity](docs/skydive-parity.md) |
-| Permanent memory (diff-line updates, word budget) | 🔜 0.3 | Skydive's memory.* protocol |
-| Host embedding protocol (settings socket) | 🔜 0.3 | embed Skywan in any app, as ChatGPT embeds Skydive |
+| Skydive ink grammar (line/arc/polyline/rect/label/erase, colours, width, ids) | ✅ 0.3 | Python + Swift parsers, drawn on the overlay; GLM 5.4 drew circles and labels in testing |
+| Permanent memory (`remember` / `forget`, word budget, `+/-` diff updates) | ✅ 0.3 | `~/.skywan/memory/<account>.md`, shown to the planner next session; recall and forget tested live |
+| Host embedding protocol (settings socket, as Skydive) | ✅ 0.3 | `skywan companion`, `protocol/skywan-companion-protocol.md`, Electron host example |
+| Skydive-style UI (Blossom dock tile, glass composer, indigo gradient, new icon) | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
+| Overlay-only tasks are no longer redone by step_done | ✅ 0.3 | ink lives outside the app frame; fix verified live |
 | Realtime voice + video-grade screen stream (WebRTC) | 🔜 0.4 | OpenAI Realtime / Gemini Live / your own endpoint |
 | Remote control of another Mac | 🔜 0.5 | pairing code + fragmented stream |
 
@@ -136,9 +138,8 @@ While it runs, screen frames, your voice and the target app's accessibility text
 
 ## Roadmap
 
-- 0.3 ink grammar, permanent memory, host embedding protocol (settings socket)
-- 0.4 realtime voice + video-grade screen stream (WebRTC), Live mode on OpenAI Realtime
-- 0.5 remote control of another Mac; signed and notarized downloads
+- 0.4 realtime voice + video-grade screen stream (WebRTC), Live mode on OpenAI Realtime; multi-display composite with thumbnails
+- 0.5 remote control of another Mac; teach-by-recording; signed and notarized downloads
 
 ## License
 

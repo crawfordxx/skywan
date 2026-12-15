@@ -64,6 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.overlay.model.visible = state.showBuddy
         state.overlay.model.followPointer = state.followCursor
         state.overlay.show()
+        // The Dock icon follows the voice and the companion (no-op without a Dock icon).
+        BlossomDockTile.shared.start()
         labelObserver = state.$label.sink { [weak self] s in
             self?.statusItem?.button?.image = StatusIcon.image(running: s != .idle)
             DispatchQueue.main.async { self?.refreshIndicator() }  // after the new label is set
@@ -190,7 +192,7 @@ enum StatusIcon {
             NSColor.black.setStroke()
             p.stroke()
             if running {
-                NSColor(srgbRed: 1, green: 0.384, blue: 0.2, alpha: 1).setFill()
+                NSColor(srgbRed: 0.353, green: 0.361, blue: 0.941, alpha: 1).setFill()  // Theme.Palette.Accent.indigo
                 NSBezierPath(ovalIn: NSRect(x: 13, y: 13, width: 4, height: 4)).fill()
             }
             return true

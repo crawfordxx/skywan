@@ -14,9 +14,18 @@ One command per line; a line is executed as soon as its newline arrives.
     press #N | click #N  type #N "text"  focus #N   (act on element N of the
                                                      accessibility table)
     point X Y ["label"] | point #N ["label"]        (Guide: show, never act)
-    circle X Y R    arrow X1 Y1 X2 Y2    highlight X Y W H    clear
-                                                    (ink on the overlay; an
-                                                     `ink ` prefix is accepted)
+    circle X Y R [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
+    arrow X1 Y1 X2 Y2    highlight X Y W H    clear
+    line X1 Y1 X2 Y2 [COLOR] [width N] [id NAME]
+    arc X Y R START END [COLOR] [stroke COLOR] [width N] [id NAME]
+    polyline X1 Y1 X2 Y2 X3 Y3 ... [COLOR] [stroke COLOR] [width N] [id NAME]
+    rect X1 Y1 X2 Y2 [COLOR] [fill COLOR] [stroke COLOR] [width N] [id NAME]
+    label X Y "text" [COLOR] [size N] [id NAME]    ("[sf:star.fill]" draws a symbol)
+    erase [id NAME]                                (one drawing by id, else all)
+                                                     (ink on the overlay; an
+                                                      `ink ` prefix is accepted)
+    COLOR: red orange yellow green blue purple pink white black gray, or
+    #RRGGBB / #RRGGBBAA.
 
 Coordinates are screenshot pixels. Element lines are valid only when the
 parser has the element table the model was shown (`elements=`); the id must
@@ -33,10 +42,11 @@ from typing import Any, Union
 
 from .act.keys import MODIFIERS, normalize_key, parse_combo
 
-INK_VERBS = {"circle", "arrow", "highlight", "clear"}
+INK_VERBS = {"circle", "arrow", "highlight", "clear", "line", "arc", "polyline", "rect", "label", "erase"}
 VERBS = {
     "move", "click", "double", "drag", "scroll", "type", "press", "hold", "release",
     "wait", "inspect", "say", "done", "task", "note", "point", "focus", "open", "ink",
+    "remember", "forget",  # permanent memory (skywan.memory)
 } | INK_VERBS
 VERB_ALIASES = {
     "doubleclick": "double", "double_click": "double", "dblclick": "double",
@@ -56,19 +66,40 @@ SHOW_VERBS = {"point_at", "el_point"} | INK_VERBS
 # Element-id lines the client resolves in its table (acting or not).
 ELEMENT_REF_VERBS = ELEMENT_VERBS | {"el_point"}
 # Lines with screenshot coordinates (grid conversion, stale checks).
-COORD_VERBS = POINTER | {"point_at", "circle", "arrow", "highlight"}
+INK_COORD_VERBS = INK_VERBS - {"clear", "erase"}
+COORD_VERBS = POINTER | {"point_at"} | INK_COORD_VERBS
 # Everything Guide mode lets through. Anything else (including `open`) is
 # refused in code (brain and client), so a verb added later is refused until
 # it is listed here.
-GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect"} | SHOW_VERBS
-STRING_VERBS = {"type", "say", "done", "note", "point", "open"}
+GUIDE_VERBS = {"say", "done", "note", "task", "wait", "inspect", "remember", "forget"} | SHOW_VERBS
+STRING_VERBS = {"type", "say", "done", "note", "point", "open", "remember", "forget"}
 MAX_WAIT_MS = 10_000
 MAX_TYPE_CHARS = 2_000
 MAX_POINT_CHARS = 200
 MAX_OPEN_CHARS = 200
+MAX_MEMORY_CHARS = 240  # one memory fact per line (skywan.memory.MAX_CHARS)
 MAX_LABEL_CHARS = 120
+MAX_INK_POINTS = 16  # polyline: 2..16 points
+MAX_INK_LABEL_CHARS = 80
+MAX_INK_ID = 32  # `id NAME`: [a-zA-Z0-9_-]{1,32}
+MIN_INK_WIDTH, MAX_INK_WIDTH = 1, 40  # stroke width, screenshot pixels
+MIN_INK_SIZE, MAX_INK_SIZE = 6, 96  # label font size, screenshot pixels
+INK_COLOR_NAMES = {"red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black", "gray"}
+INK_COLORS = ", ".join(sorted(INK_COLOR_NAMES)) + " or #RRGGBB / #RRGGBBAA"
 MAX_ELEMENT_ID = 100_000
 _ELEMENT = re.compile(r"#(\d{1,6})\b(.*)$", re.S)
+_INK_ID = re.compile(rf"[a-zA-Z0-9_-]{{1,{MAX_INK_ID}}}")
+_INK_ID_FORM = f"[a-zA-Z0-9_-]{{1,{MAX_INK_ID}}}"
+_INK_HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+_SF_SYMBOL = re.compile(r"\[sf:[A-Za-z0-9_.-]{1,64}\]")
+_QUOTED = re.compile(r"""^(["'])((?:\\.|[^\\])*?)\1(.*)$""", re.S)
+_INK_N = {"circle": 3, "arrow": 4, "highlight": 4, "line": 4, "arc": 5, "rect": 4}
+_INK_OPTIONS = {"color", "stroke", "width", "id"}  # every shape; circle and rect add `fill`
+_INK_USAGE = {
+    "circle": "circle needs X Y R", "arrow": "arrow needs X1 Y1 X2 Y2",
+    "highlight": "highlight needs X Y W H", "line": "line needs X1 Y1 X2 Y2",
+    "arc": "arc needs X Y R START END (degrees, END after START)", "rect": "rect needs X1 Y1 X2 Y2",
+}
 
 
 def quote(text: str) -> str:
@@ -272,40 +303,202 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     return Command(kind, args, line, index, source=raw if raw != line else None)
 
 
+def _ink_color(token: str) -> str | None:
+    """A colour name or #RRGGBB / #RRGGBBAA, normalised to lowercase."""
+    s = token.lower()
+    return s if s in INK_COLOR_NAMES or _INK_HEX.fullmatch(s) else None
+
+
+def _int_in(token: str, lo: int, hi: int) -> int | None:
+    if not re.fullmatch(_NUM, token):
+        return None
+    n = round(float(token))
+    return n if lo <= n <= hi else None
+
+
+def _ink_options(verb: str, tokens: list[str], allowed: set[str]) -> tuple[dict[str, Any], str | None]:
+    """Trailing `[COLOR] [fill COLOR] [stroke COLOR] [width N] [size N] [id NAME]`
+    in any order. A bare colour and `stroke COLOR` both set the stroke (or
+    text) colour; the last one wins. Returns ({}, reason) on a bad token."""
+    opts: dict[str, Any] = {}
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        key = t.lower()
+        if key in _INK_OPTIONS | {"fill", "size"}:
+            if key not in allowed:
+                return {}, f"{verb} takes no {key}"
+            if i + 1 >= len(tokens):
+                return {}, f"{verb}: {key} needs a value"
+            v = tokens[i + 1]
+            i += 2
+            if key in {"fill", "stroke"}:
+                c = _ink_color(v)
+                if c is None:
+                    return {}, f"unknown color {v!r}: use {INK_COLORS}"
+                opts["color" if key == "stroke" else key] = c
+            elif key == "width":
+                n = _int_in(v, MIN_INK_WIDTH, MAX_INK_WIDTH)
+                if n is None:
+                    return {}, f"width must be {MIN_INK_WIDTH}-{MAX_INK_WIDTH} pixels"
+                opts["width"] = n
+            elif key == "size":
+                n = _int_in(v, MIN_INK_SIZE, MAX_INK_SIZE)
+                if n is None:
+                    return {}, f"size must be {MIN_INK_SIZE}-{MAX_INK_SIZE} pixels"
+                opts["size"] = n
+            else:
+                if not _INK_ID.fullmatch(v):
+                    return {}, f"id must match {_INK_ID_FORM}"
+                opts["id"] = v
+            continue
+        c = _ink_color(t)
+        if c is None:
+            forms = {"stroke": "stroke COLOR", "fill": "fill COLOR", "width": "width N", "size": "size N", "id": "id NAME"}
+            return {}, f"unknown {verb} option {t!r}: a colour is {INK_COLORS}; options: " + ", ".join(
+                forms[k] for k in ("stroke", "fill", "width", "size", "id") if k in allowed)
+        opts["color"] = c
+        i += 1
+    return opts, None
+
+
 def _ink_line(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds) -> Parsed | None:
-    """`circle X Y R`, `arrow X1 Y1 X2 Y2`, `highlight X Y W H`, `clear`.
-    A line that does not start with a number ("Circle the total") is prose."""
+    """Overlay ink: `circle`, `arrow`, `highlight`, `clear`, and the Skydive
+    shapes `line`, `arc`, `polyline`, `rect`, `label`, `erase`. A line that
+    does not start with a number ("Circle the total") is prose."""
 
     def bad(reason: str) -> Rejected:
         return Rejected(raw=raw, reason=reason, index=index)
 
     if verb == "clear":
         return Command("clear", {}, raw, index) if not rest else None
+
+    if verb == "erase":
+        # `erase` removes every drawing; `erase id NAME` one drawing.
+        if not rest:
+            return Command("erase", {}, raw, index)
+        m = re.fullmatch(r"id\s+(\S+)", rest, re.S)
+        if not m:
+            return None if verb_word[0].isupper() else bad("erase takes an optional id: erase id NAME")
+        if not _INK_ID.fullmatch(m.group(1)):
+            return bad(f"id must match {_INK_ID_FORM}")
+        return Command("erase", {"id": m.group(1)}, raw, index)
+
+    if verb == "label":
+        # `label X Y "text" [COLOR] [size N] [id NAME]`; the whole text may
+        # be `[sf:symbol]` to draw an SF Symbol instead.
+        pm = re.match(rf"({_NUM})[\s,]+({_NUM})(.*)$", rest, re.S)
+        if not pm:
+            return None
+        xy = _nums([pm.group(1), pm.group(2)], 2)
+        if xy is None:
+            return bad('label needs X Y "text"')
+        if not in_bounds(*xy):
+            return bad(f"label point {xy[0]},{xy[1]} outside screenshot")
+        tail = pm.group(3).strip()
+        if tail.startswith(":"):
+            tail = tail[1:].strip()
+        q = _QUOTED.match(tail)
+        if not q:
+            if _unterminated_quote(tail):
+                return bad("unterminated quoted string")
+            return bad('label needs quoted text: label X Y "text"')
+        text = " ".join(_unquote(q.group(1) + q.group(2) + q.group(1)).split())
+        if not text:
+            return bad("label needs text")
+        if len(text) > MAX_INK_LABEL_CHARS:
+            return bad(f"label text longer than {MAX_INK_LABEL_CHARS} chars")
+        if not text.isprintable():
+            return bad("label text must be printable")
+        if text.startswith("[sf:") and not _SF_SYMBOL.fullmatch(text):
+            return bad('an SF Symbol label is the whole text: "[sf:name]", e.g. [sf:star.fill]')
+        opts, err = _ink_options("label", q.group(3).split(), {"color", "size", "id"})
+        if err:
+            return bad(err)
+        return Command("label", {"x": xy[0], "y": xy[1], "text": text, **opts}, raw, index)
+
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
     if not tokens or not re.match(_NUM, tokens[0]):
         return None
-    n = {"circle": 3, "arrow": 4, "highlight": 4}[verb]
+
+    if verb == "polyline":
+        # Every leading number is a coordinate; what follows are options.
+        k = 0
+        while k < len(tokens) and re.fullmatch(_NUM, tokens[k]):
+            k += 1
+        if k < 4:
+            return bad("polyline needs at least 2 points: polyline X1 Y1 X2 Y2 ...")
+        if k % 2:
+            return bad("polyline points come in X Y pairs: polyline X1 Y1 X2 Y2 ...")
+        if k > 2 * MAX_INK_POINTS:
+            return bad(f"polyline takes at most {MAX_INK_POINTS} points")
+        v = _nums(tokens, k)
+        if v is None:
+            return bad("polyline needs X Y pairs: polyline X1 Y1 X2 Y2 ...")
+        points = [(v[i], v[i + 1]) for i in range(0, k, 2)]
+        for x, y in points:
+            if not in_bounds(x, y):
+                return bad(f"polyline point {x},{y} outside screenshot")
+        if len(set(points)) < 2:
+            return bad("polyline needs at least 2 different points")
+        opts, err = _ink_options("polyline", tokens[k:], _INK_OPTIONS)
+        if err:
+            return bad(err)
+        # x/y: the first point, so stale checks and the grid conversion have
+        # a place like every other coordinate line.
+        return Command("polyline", {"points": points, "x": points[0][0], "y": points[0][1], **opts}, raw, index)
+
+    n = _INK_N[verb]
     v = _nums(tokens, n)
-    if v is None or len(tokens) != n:
-        return bad({"circle": "circle needs X Y R", "arrow": "arrow needs X1 Y1 X2 Y2",
-                    "highlight": "highlight needs X Y W H"}[verb])
-    if verb == "circle":
-        if not in_bounds(v[0], v[1]):
-            return bad(f"circle centre {v[0]},{v[1]} outside screenshot")
-        if v[2] <= 0:
-            return bad("circle needs a positive R")
-        return Command("circle", {"x": v[0], "y": v[1], "r": v[2]}, raw, index)
+    if v is None or len(tokens) < n or (verb in {"arrow", "highlight"} and len(tokens) != n):
+        return bad(_INK_USAGE[verb])
     if verb == "arrow":
         if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
             return bad("arrow point outside screenshot")
         if (v[0], v[1]) == (v[2], v[3]):
             return bad("arrow needs two different points")
         return Command("arrow", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3]}, raw, index)
+    if verb == "highlight":
+        if not in_bounds(v[0], v[1]):
+            return bad(f"highlight corner {v[0]},{v[1]} outside screenshot")
+        if v[2] <= 0 or v[3] <= 0:
+            return bad("highlight needs positive W H")
+        return Command("highlight", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
+    allowed = _INK_OPTIONS | ({"fill"} if verb in {"circle", "rect"} else set())
+    opts, err = _ink_options(verb, tokens[n:], allowed)
+    if err:
+        return bad(err)
+    if verb == "circle":
+        if not in_bounds(v[0], v[1]):
+            return bad(f"circle centre {v[0]},{v[1]} outside screenshot")
+        if v[2] <= 0:
+            return bad("circle needs a positive R")
+        return Command("circle", {"x": v[0], "y": v[1], "r": v[2], **opts}, raw, index)
+    if verb == "line":
+        if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
+            return bad("line point outside screenshot")
+        if (v[0], v[1]) == (v[2], v[3]):
+            return bad("line needs two different points")
+        return Command("line", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3], **opts}, raw, index)
+    if verb == "rect":
+        # Two corners, either order; stored top-left then bottom-right.
+        if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
+            return bad("rect corner outside screenshot")
+        if v[0] == v[2] or v[1] == v[3]:
+            return bad("rect needs two different corners")
+        x1, x2 = sorted((v[0], v[2]))
+        y1, y2 = sorted((v[1], v[3]))
+        return Command("rect", {"x1": x1, "y1": y1, "x2": x2, "y2": y2, **opts}, raw, index)
+    # arc
     if not in_bounds(v[0], v[1]):
-        return bad(f"highlight corner {v[0]},{v[1]} outside screenshot")
-    if v[2] <= 0 or v[3] <= 0:
-        return bad("highlight needs positive W H")
-    return Command("highlight", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
+        return bad(f"arc centre {v[0]},{v[1]} outside screenshot")
+    if v[2] <= 0:
+        return bad("arc needs a positive R")
+    if v[4] <= v[3]:
+        return bad("arc needs END after START (degrees, clockwise from 3 o'clock)")
+    if v[4] - v[3] > 360:
+        return bad("arc spans at most 360 degrees")
+    return Command("arc", {"x": v[0], "y": v[1], "r": v[2], "start": v[3], "end": v[4], **opts}, raw, index)
 
 
 def parse_line(line: str, *, width: int | None = None, height: int | None = None, index: int = 0,
@@ -343,7 +536,7 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
     if verb == "ink":
         sub = re.match(r"([A-Za-z_]+)\b(.*)$", rest)
         if not sub or sub.group(1).lower() not in INK_VERBS:
-            return None if m.group(1)[0].isupper() else bad("ink needs circle, arrow, highlight or clear")
+            return None if m.group(1)[0].isupper() else bad("ink needs a shape: line, circle, arc, polyline, rect, label, arrow, highlight, erase or clear")
         verb, rest = sub.group(1).lower(), sub.group(2).strip()
 
     if verb == "focus" or (verb in {"press", "click", "type", "point"} and rest.startswith("#")):
@@ -382,6 +575,8 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
             return bad(f"point needs one short instruction (1-{MAX_POINT_CHARS} printable chars)")
         if verb == "open" and not (text.strip() and len(text) <= MAX_OPEN_CHARS and text.isprintable()):
             return bad(f"open needs an app or folder name (1-{MAX_OPEN_CHARS} printable chars)")
+        if verb in {"remember", "forget"} and not (text.strip() and len(text) <= MAX_MEMORY_CHARS and text.isprintable()):
+            return bad(f"{verb} needs one short fact (1-{MAX_MEMORY_CHARS} printable chars)")
         return Command(verb, {"text": text}, raw, index)
 
     tokens = [t for t in re.split(r"[\s,]+", rest) if t]
@@ -517,6 +712,21 @@ def grid_len_to_px(value: int, size: int) -> int:
 def format_command(cmd: Command) -> str:
     """Canonical line for a pointer command (used after a coordinate change)."""
     a = cmd.args
+
+    def tail() -> str:
+        s = ""
+        if a.get("color"):
+            s += f" {a['color']}"
+        if a.get("fill"):
+            s += f" fill {a['fill']}"
+        if a.get("width"):
+            s += f" width {a['width']}"
+        if a.get("size"):
+            s += f" size {a['size']}"
+        if a.get("id"):
+            s += f" id {a['id']}"
+        return s
+
     if cmd.verb in {"move", "double"}:
         return f"{cmd.verb} {a['x']} {a['y']}"
     if cmd.verb == "click":
@@ -531,9 +741,19 @@ def format_command(cmd: Command) -> str:
     if cmd.verb == "point_at":
         return f"point {a['x']} {a['y']}" + (f" {quote(a['label'])}" if a.get("label") else "")
     if cmd.verb == "circle":
-        return f"circle {a['x']} {a['y']} {a['r']}"
+        return f"circle {a['x']} {a['y']} {a['r']}" + tail()
     if cmd.verb == "arrow":
         return f"arrow {a['x1']} {a['y1']} {a['x2']} {a['y2']}"
+    if cmd.verb in {"line", "rect"}:
+        return f"{cmd.verb} {a['x1']} {a['y1']} {a['x2']} {a['y2']}" + tail()
+    if cmd.verb == "arc":
+        return f"arc {a['x']} {a['y']} {a['r']} {a['start']} {a['end']}" + tail()
+    if cmd.verb == "polyline":
+        return "polyline " + " ".join(f"{x} {y}" for x, y in a["points"]) + tail()
+    if cmd.verb == "label":
+        return f"label {a['x']} {a['y']} {quote(a['text'])}" + tail()
+    if cmd.verb == "erase":
+        return f"erase id {a['id']}" if a.get("id") else "erase"
     return cmd.raw
 
 
@@ -542,8 +762,9 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Command:
 
     Points, inspect and highlight sizes are scaled; a circle's radius is
     scaled by the mean of the frame's width and height (the grid stretches
-    the two axes differently). Scroll amounts (DX DY) stay as they are, since
-    the grammar defines them as an amount to scroll, not a place.
+    the two axes differently), as are an arc's radius, a stroke `width` and a
+    label `size`. Scroll amounts (DX DY) stay as they are, since the grammar
+    defines them as an amount to scroll, not a place.
     """
     if cmd.verb not in COORD_VERBS:
         return cmd
@@ -553,8 +774,15 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Command:
             a[kx], a[ky] = grid_to_px(a[kx], width), grid_to_px(a[ky], height)
     if cmd.verb in {"inspect", "highlight"}:
         a["w"], a["h"] = grid_len_to_px(a["w"], width), grid_len_to_px(a["h"], height)
-    if cmd.verb == "circle":
-        a["r"] = grid_len_to_px(a["r"], round((width + height) / 2))
+    if cmd.verb == "polyline":
+        a["points"] = [(grid_to_px(x, width), grid_to_px(y, height)) for x, y in a["points"]]
+        a["x"], a["y"] = a["points"][0]
+    mean = round((width + height) / 2)
+    if cmd.verb in {"circle", "arc"}:
+        a["r"] = grid_len_to_px(a["r"], mean)
+    for k in ("width", "size"):
+        if k in a:
+            a[k] = grid_len_to_px(a[k], mean)
     out = Command(cmd.verb, a, cmd.raw, cmd.index, source=cmd.raw)
     out.raw = format_command(out)
     return out

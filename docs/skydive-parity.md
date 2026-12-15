@@ -67,7 +67,7 @@ COLOR = 颜色名 | #RRGGBB | #RRGGBBAA；坐标单位 = picture 像素
    - 宿主 → Skydive：`{sequence:N, refresh, id, value}`、`{sequence:0, stop:true, anchor}`、`{sequence:0, login:{userID,accountID}}`、`{sequence:0, handoff}`
    - `sections` 控件：toggle / choice / slider / text / action / info / shortcut
 
-Skywan 0.3 将实现同一套协议（`protocol/skywan-companion-protocol.md`），任何 App 都能用它把 Skywan 嵌进侧栏。
+Skywan 0.3 实现了同一套协议（`skywan companion`，见 `protocol/skywan-companion-protocol.md`），任何 App 都能用它把 Skywan 嵌进侧栏。
 
 ## 5. 能力对照与路线
 
@@ -83,15 +83,15 @@ Skywan 0.3 将实现同一套协议（`protocol/skywan-companion-protocol.md`）
 | AX 树感知 | `inspect` 元素树 | `#N` 元素表 | ✅ | 0.1 |
 | 多屏合成 + 缩略图 peek | ✅ | 部分 | 🔜 | 0.4 |
 | 墨迹：circle / arrow / highlight | ✅ | ✅ Guide 模式 | ✅ | 0.1 |
-| 墨迹：line / arc / polyline / rect / label(字体) / platter / selection | ✅ Metal 动画 | – | 🔜 | 0.3 |
+| 墨迹：line / arc / polyline / rect / label(字体/SF Symbol) / erase id | ✅ Metal 动画 | – | ✅ 0.3（platter / selection 待 0.4） | 0.3 |
 | 全双工实时语音（打断） | WebRTC Opus | ⌃Space + STT；Live 预览 | 🔜 WebRTC | 0.4 |
 | 安全审核 | Guardian 外部分类器 + confirm | 规则门 + 决策模型 + 倒计时 | ✅ 等价 | 0.1 |
 | 共享控制（用户动则暂停） | quiet period | ✅ 指针/键盘暂停 | ✅ | 0.1 |
 | 任务 / 检查点 / 恢复 | 服务端任务 + 加密历史 + resume | 本地任务列表 | 🔜 加密历史 | 0.3 |
-| 永久记忆（diff 行，词数预算） | ✅ | note | 🔜 | 0.3 |
+| 永久记忆（diff 行，词数预算） | ✅ | note | ✅ `remember`/`forget` + `Memory.apply_update` | 0.3 |
 | 录屏教学（movie instructions） | ✅ | – | 🔜 | 0.5 |
-| 宿主嵌入（侧栏 / 登录态 / 设置套接字） | ✅ | 仅把 codex CLI 当 provider | 🔜 | 0.3 |
+| 宿主嵌入（侧栏 / 登录态 / 设置套接字） | ✅ | 仅把 codex CLI 当 provider | ✅ `skywan companion`（NDJSON，token，state/settings/stop/login/handoff） | 0.3 |
 | 远程控制另一台 Mac | ✅ 配对码 + MP4 分片 | – | 🔜 | 0.5 |
-| 液态玻璃 UI / Dock 花瓣波形 | macOS 26 | 伴随光标 | 🔜 | 0.3 |
+| 液态玻璃 UI / Dock 花瓣波形 | macOS 26 | 伴随光标 | ✅ Blossom Dock 花瓣 + 玻璃 Composer（macOS 14+，无 26 专属 API） | 0.3 |
 | MCP server / CLI / dry-run / Guide | – | ✅ | ✅ | 0.1 |
 | 费用 | ChatGPT Pro | 免费 + 模型费 | 同 Freefall | – |

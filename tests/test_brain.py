@@ -267,3 +267,54 @@ def test_missing_verifier_preserves_dry_run_and_explicit_opt_out():
         brain.decider = None
         result = asyncio.run(brain.run("check the label"))
         assert result.status == "done" and result.verified_p is None
+
+
+def test_overlay_only_task_skips_step_done_so_ink_is_not_repeated():
+    """Ink and labels live on the overlay, outside the app frame: step_done could never
+    confirm them and made the planner draw everything again (seen live with GLM 5.4)."""
+    brain, provider, backend, decider = make(
+        ['circle 100 100 40 blue\ndone "circled"\n'], decider=FakeDecider({"risk": 0, "step_done": 0.0}), dry_run=False
+    )
+    result = asyncio.run(brain.run("circle it"))
+    assert result.status == "done" and result.summary == "circled"
+    assert not any("step_done" in c["questions"] for c in decider.calls)
+    assert len(provider.calls) == 1
+
+
+def test_mutating_task_is_still_verified_in_live_mode():
+    brain, provider, backend, decider = make(
+        ['click 10 10\ndone "clicked"\n'], decider=FakeDecider({"risk": 0, "step_done": 0.0}), dry_run=False
+    )
+    result = asyncio.run(brain.run("click it"))
+    assert result.status == "unverified" and result.verified_p == 0.0
+
+
+def test_remember_and_forget_write_permanent_memory(tmp_path):
+    from skywan.memory import Memory
+
+    clock = SessionClock()
+    ring = FrameRing()
+    ring.push(Frame(b"\xff\xd8jpeg", 1280, 831, clock.now(), display=DISPLAY))
+    ks = KillSwitch()
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    memory = Memory(tmp_path, account="test")
+    provider = FakeProvider(script=['remember "用户叫小马"\nremember "喜欢深色模式"\nforget "喜欢深色模式"\ndone "ok"\n'], chunk=5)
+    brain = Brain(
+        provider=provider,
+        decider=decider,
+        ring=ring,
+        executor=Executor(DryRunBackend(), clock, ks),
+        gate=SafetyGate(decider),
+        clock=clock,
+        killswitch=ks,
+        config=BrainConfig(max_turns=3),
+        printer=lambda msg: None,
+        memory=memory,
+    )
+    result = asyncio.run(brain.run("remember my name"))
+    assert result.status == "done"
+    assert memory.lines() == ["用户叫小马"]
+    # A later task shows the remembered fact to the planner in its context.
+    provider.script = 'say "小马"\ndone "answered"\n'
+    asyncio.run(brain.run("what is my name"))
+    assert "Memory from earlier sessions (facts about the user): 用户叫小马" in provider.calls[-1]["messages"][1].content

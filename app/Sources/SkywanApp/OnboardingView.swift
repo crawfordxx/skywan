@@ -27,7 +27,7 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            art.frame(height: page == .sayHi ? 260 : page == .model ? 160 : page == .share ? 120 : 200).clipped()
+            art.frame(height: page == .sayHi ? 250 : page == .model ? 160 : page == .share ? 110 : 200).clipped()
             VStack(alignment: .leading, spacing: 0) {
                 progress.padding(.bottom, 14)
                 content
@@ -114,7 +114,10 @@ struct OnboardingView: View {
 
     @ViewBuilder var content: some View {
         let c = copy
-        Text(c.title).font(T.display).tracking(-0.4).foregroundStyle(P.ink).padding(.bottom, 8)
+        Text(c.title).font(T.display).tracking(-0.4).foregroundStyle(P.ink).padding(.bottom, 4)
+        // Skywan's tagline: English first, the Chinese line as its secondary.
+        (Text("Talk, it clicks. ").foregroundStyle(P.ink2) + Text("你说话，它动手。").foregroundStyle(P.ink3))
+            .font(T.callout).padding(.bottom, 8)
         if !c.body.isEmpty {
             Text(c.body).font(T.body).foregroundStyle(P.ink2).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, page == .model ? 12 : 18)
@@ -308,9 +311,19 @@ struct OnboardingView: View {
     // MARK: - Art
 
     struct Chip { let name: String; let x: CGFloat; let y: CGFloat }
-    static let chips = [Chip(name: "OpenRouter", x: -150, y: -24), Chip(name: "OpenAI", x: -55, y: 14),
-                        Chip(name: "Anthropic", x: 55, y: -24), Chip(name: "Gemini", x: 150, y: 14),
-                        Chip(name: "Local", x: 0, y: -56)]
+    /// The providers the model page shows as chips: OpenRouter, OpenAI,
+    /// Anthropic, Gemini, GLM, Local and the ChatGPT plan (the Demo model is
+    /// picked below, not a chip).
+    static var chips: [Chip] { layout(BrainLaunch.providers.map(\.name).filter { $0 != "Demo" }) }
+
+    /// Three chips per row, centred, rows flowing down; the buddy sits under them.
+    static func layout(_ names: [String]) -> [Chip] {
+        let columns: [CGFloat] = [-125, 0, 125]
+        return names.enumerated().map { i, name in
+            let row = i / columns.count
+            return Chip(name: name, x: columns[i % columns.count], y: row == 0 ? -30 : 6 + CGFloat(row - 1) * 36)
+        }
+    }
 
     func providerChip(_ name: String, x: CGFloat, y: CGFloat) -> some View {
         let on = name == chosen.name
@@ -328,7 +341,7 @@ struct OnboardingView: View {
             case .microphone:
                 ZStack {
                     ForEach(0..<3) { i in
-                        Circle().stroke(P.canopy.opacity(0.35 - Double(i) * 0.1), lineWidth: 2)
+                        Circle().stroke(Color.white.opacity(0.45 - Double(i) * 0.12), lineWidth: 2)
                             .frame(width: 70 + CGFloat(i) * 34, height: 70 + CGFloat(i) * 34)
                     }
                     BuddyView(state: .listening, micLevel: 0.5).scaleEffect(2.2)
@@ -341,7 +354,7 @@ struct OnboardingView: View {
                             ForEach(0..<4) { i in Capsule().fill(Color.black.opacity(0.12)).frame(width: CGFloat([120, 140, 90, 130][i]), height: 5) }
                         }.padding(.top, 14), alignment: .top)
                         .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
-                    CornerBrackets().stroke(P.canopy, lineWidth: 2).frame(width: 206, height: 136)
+                    CornerBrackets().stroke(.white, lineWidth: 2).frame(width: 206, height: 136)
                     BuddyView(state: .idle).scaleEffect(1.6).offset(x: 94, y: 52)
                 }
             case .accessibility:
@@ -350,17 +363,17 @@ struct OnboardingView: View {
                         .padding(.horizontal, 14).frame(height: 30)
                         .background(RoundedRectangle(cornerRadius: 8).fill(.white))
                         .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
-                    Circle().stroke(P.canopy, lineWidth: 2).frame(width: 40, height: 40).offset(x: 34, y: 14).opacity(0.6)
+                    Circle().stroke(.white, lineWidth: 2).frame(width: 40, height: 40).offset(x: 34, y: 14).opacity(0.7)
                     BuddyView(state: .working).scaleEffect(1.6).offset(x: 34 + 13 * 1.6 - 4, y: 14 + 13 * 1.6 - 4)
                 }
             case .model:
                 ZStack {
                     ForEach(Self.chips, id: \.name) { chip in providerChip(chip.name, x: chip.x, y: chip.y) }
-                    BuddyView(state: .thinking).scaleEffect(1.8).offset(y: 50)
+                    BuddyView(state: .thinking).scaleEffect(1.8).offset(y: 58)
                 }
             case .share:
                 ZStack {
-                    CornerBrackets().stroke(P.canopy, lineWidth: 2).frame(width: 220, height: 84)
+                    CornerBrackets().stroke(.white, lineWidth: 2).frame(width: 220, height: 84)
                     BuddyView(state: .idle).scaleEffect(1.5).offset(x: 102, y: 34)
                 }
             case .tryIt:
@@ -368,16 +381,16 @@ struct OnboardingView: View {
                     RoundedRectangle(cornerRadius: 8).fill(.white.opacity(0.85))
                         .frame(width: 200, height: 120)
                         .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
-                    Circle().stroke(P.canopy, style: StrokeStyle(lineWidth: 2, dash: [4, 3])).frame(width: 40, height: 40)
+                    Circle().stroke(.white, style: StrokeStyle(lineWidth: 2, dash: [4, 3])).frame(width: 40, height: 40)
                         .offset(x: 40, y: 10)
-                    Text("DRY RUN").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(P.canopy)
+                    Text("DRY RUN").font(.system(size: 10, weight: .bold)).tracking(1).foregroundStyle(.white)
                         .offset(x: -54, y: -42)
                     BuddyView(state: .working).scaleEffect(1.6).offset(x: 40 + 18, y: 10 + 18)
                 }
             case .sayHi:
                 ZStack {
                     ForEach(0..<2) { i in
-                        Circle().stroke(P.canopy.opacity(0.3 - Double(i) * 0.12), lineWidth: 2)
+                        Circle().stroke(Color.white.opacity(0.4 - Double(i) * 0.14), lineWidth: 2)
                             .frame(width: 96 + CGFloat(i) * 40, height: 96 + CGFloat(i) * 40)
                     }
                     BuddyView(state: .listening, micLevel: 0.4).scaleEffect(2.4)

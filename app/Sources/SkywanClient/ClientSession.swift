@@ -44,15 +44,28 @@ public struct SessionConfig {
 
 /// Where Guide showed something, in global points (for logs and tests).
 public struct GuideMark: Equatable, Sendable {
-    public var kind: String  // point | circle | arrow | highlight | clear
+    public var kind: String  // point | circle | arrow | highlight | clear | line | arc | polyline | rect | label | erase
     public var point: CGPoint?
     public var rect: CGRect?
     public var label: String?
-    public init(kind: String, point: CGPoint? = nil, rect: CGRect? = nil, label: String? = nil) {
+    /// Skydive ink: the line's options (nil when none were written), a
+    /// polyline's points, an arc's degrees and the id `erase` removes.
+    public var style: InkStyle?
+    public var points: [CGPoint]?
+    public var start: Int?
+    public var endAngle: Int?
+    public var inkID: String?
+    public init(kind: String, point: CGPoint? = nil, rect: CGRect? = nil, label: String? = nil,
+                style: InkStyle? = nil, points: [CGPoint]? = nil, start: Int? = nil, endAngle: Int? = nil, inkID: String? = nil) {
         self.kind = kind
         self.point = point
         self.rect = rect
         self.label = label
+        self.style = style
+        self.points = points
+        self.start = start
+        self.endAngle = endAngle
+        self.inkID = inkID
     }
 }
 
@@ -554,9 +567,13 @@ public final class ClientSession {
         CGRect(x: m.display.x, y: m.display.y, width: m.display.widthPt, height: m.display.heightPt)
     }
 
+    /// Screenshot pixels -> points on the frame's display (the circle radius rule).
+    static func pxToPt(_ v: Int, _ m: Mapping) -> Double { Double(v) * m.display.widthPt / Double(m.shotW) }
+
     /// Point and ink lines: what they show, in global points (pure, testable).
     static func mark(for c: Command, mapping m: Mapping?, area: CGRect? = nil, at center: CGPoint? = nil) -> GuideMark? {
         func g(_ x: Int, _ y: Int) -> CGPoint? { m.map { let p = $0.toGlobal(Double(x), Double(y)); return CGPoint(x: p.x, y: p.y) } }
+        func opts(_ s: InkStyle) -> InkStyle? { s == .plain ? nil : s }
         switch c {
         case .pointAt(let x, let y, let label):
             guard let p = g(x, y) else { return nil }
@@ -564,10 +581,10 @@ public final class ClientSession {
         case .pointElement(_, let label):
             guard let p = center else { return nil }
             return GuideMark(kind: "point", point: p, rect: area ?? CGRect(origin: p, size: .zero), label: label)
-        case .circle(let x, let y, let r):
+        case .circle(let x, let y, let r, let style):
             guard let mm = m, let p = g(x, y) else { return nil }
-            let rad = Double(r) * mm.display.widthPt / Double(mm.shotW)
-            return GuideMark(kind: "circle", point: p, rect: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad))
+            let rad = pxToPt(r, mm)
+            return GuideMark(kind: "circle", point: p, rect: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad), style: opts(style))
         case .arrow(let x1, let y1, let x2, let y2):
             guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
             return GuideMark(kind: "arrow", point: b, rect: CGRect(origin: a, size: CGSize(width: b.x - a.x, height: b.y - a.y)))
@@ -576,6 +593,29 @@ public final class ClientSession {
             return GuideMark(kind: "highlight", rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y))
         case .clearInk:
             return GuideMark(kind: "clear")
+        case .eraseInk(let id):
+            return id.map { GuideMark(kind: "erase", inkID: $0) } ?? GuideMark(kind: "clear")
+        case .line(let x1, let y1, let x2, let y2, let style):
+            guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
+            return GuideMark(kind: "line", point: b, rect: CGRect(origin: a, size: CGSize(width: b.x - a.x, height: b.y - a.y)), style: opts(style))
+        case .arc(let x, let y, let r, let start, let end, let style):
+            guard let mm = m, let p = g(x, y) else { return nil }
+            let rad = pxToPt(r, mm)
+            return GuideMark(kind: "arc", point: p, rect: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad),
+                             style: opts(style), start: start, endAngle: end)
+        case .polyline(let pts, let style):
+            guard m != nil else { return nil }
+            let gp = pts.compactMap { g($0.x, $0.y) }
+            guard let last = gp.last, let x0 = gp.map(\.x).min(), let x1 = gp.map(\.x).max(),
+                  let y0 = gp.map(\.y).min(), let y1 = gp.map(\.y).max() else { return nil }
+            return GuideMark(kind: "polyline", point: last, rect: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0),
+                             style: opts(style), points: gp)
+        case .rect(let x1, let y1, let x2, let y2, let style):
+            guard let a = g(x1, y1), let b = g(x2, y2) else { return nil }
+            return GuideMark(kind: "rect", rect: CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), style: opts(style))
+        case .label(let x, let y, let text, let style):
+            guard let p = g(x, y) else { return nil }
+            return GuideMark(kind: "label", point: p, rect: CGRect(origin: p, size: .zero), label: text, style: opts(style))
         default:
             return nil
         }
@@ -592,6 +632,8 @@ public final class ClientSession {
         switch mark.kind {
         case "clear":
             o.model.clearInk()
+        case "erase":
+            if let id = mark.inkID { o.model.erase(inkID: id) }
         case "point":
             if let p = mark.point { o.model.point(to: p) }
             if let label = mark.label, !label.isEmpty, let r = mark.rect {
@@ -605,7 +647,22 @@ public final class ClientSession {
                 o.model.draw(.init(shape: "arrow", rect: CGRect(origin: r.origin, size: .zero), color: color, until: until, end: p, clip: clip))
             }
         default:
-            if let r = mark.rect { o.model.draw(.init(shape: mark.kind, rect: r, color: color, until: until, clip: clip)) }
+            // Every other shape: the line's colour (else the theme's), fill,
+            // width and id. `label` draws as text, or an SF Symbol when its
+            // whole text is `[sf:name]`; text is never clipped, so it stays
+            // readable at a window edge. Width and size come in pixels and
+            // go to the overlay in points, like every length.
+            guard let r = mark.rect else { return }
+            let style = mark.style ?? .plain
+            func pt(_ v: Int?) -> CGFloat? { v.flatMap { n in mapping.map { CGFloat(Self.pxToPt(n, $0)) } } }
+            let text = mark.label ?? ""
+            let symbol = text.hasPrefix("[sf:")  // the parser accepted it as `[sf:name]`
+            let shape = mark.kind == "label" ? (symbol ? "symbol" : "text") : mark.kind
+            let textLike = shape == "text" || shape == "symbol"
+            o.model.draw(.init(shape: shape, rect: r, color: style.color?.color ?? color, until: until,
+                               text: mark.kind == "label" ? text : nil,
+                               clip: textLike ? nil : clip, fill: style.fill?.color, width: pt(style.width), size: pt(style.size),
+                               points: mark.points, start: mark.start, endAngle: mark.endAngle, inkID: style.id))
         }
     }
 

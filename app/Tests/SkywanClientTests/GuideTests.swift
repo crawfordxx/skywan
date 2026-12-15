@@ -82,9 +82,15 @@ final class FakeSink: PCMSink {
     @Test func showingCommandsRunInGuideAndPostNothing() {
         let poster = RecordingPoster()
         let ex = Executor(mode: .guide, poster: poster)
-        let show: [Command] = [.say(text: "hi"), .pointAt(x: 500, y: 250, label: "Here"), .circle(x: 10, y: 10, r: 5),
+        let show: [Command] = [.say(text: "hi"), .pointAt(x: 500, y: 250, label: "Here"), .circle(x: 10, y: 10, r: 5, style: .plain),
                                .arrow(x1: 0, y1: 0, x2: 9, y2: 9), .highlight(x: 1, y: 1, w: 9, h: 9), .clearInk, .note(text: "x"),
-                               .wait(ms: 0), .inspect(x: 0, y: 0, w: 10, h: 10)]
+                               .wait(ms: 0), .inspect(x: 0, y: 0, w: 10, h: 10),
+                               .line(x1: 0, y1: 0, x2: 9, y2: 9, style: InkStyle(color: InkColor("red"), width: 4, id: "l")),
+                               .arc(x: 5, y: 5, r: 3, start: 0, end: 90, style: .plain),
+                               .polyline(points: [InkPoint(0, 0), InkPoint(9, 9)], style: .plain),
+                               .rect(x1: 1, y1: 1, x2: 9, y2: 9, style: InkStyle(fill: InkColor(0xFF0000))),
+                               .label(x: 5, y: 5, text: "[sf:star.fill]", style: InkStyle(color: InkColor("blue"), size: 20)),
+                               .eraseInk(id: "l"), .eraseInk(id: nil)]
         for c in show { #expect(ex.execute(c, mapping: m).ok, "\(c)") }
         let p = ex.execute(.pointAt(x: 500, y: 250, label: "Here"), mapping: m)
         #expect(p.via == "overlay" && p.cursor == CGPoint(x: 350.3, y: 175.3))
@@ -123,8 +129,31 @@ final class FakeSink: PCMSink {
             guard let a else { return false }
             return abs(a.minX - b.minX) < 0.01 && abs(a.minY - b.minY) < 0.01 && abs(a.width - b.width) < 0.01 && abs(a.height - b.height) < 0.01
         }
-        let circle = ClientSession.mark(for: .circle(x: 500, y: 250, r: 100), mapping: m)
+        let circle = ClientSession.mark(for: .circle(x: 500, y: 250, r: 100, style: .plain), mapping: m)
         #expect(near(circle?.rect, CGRect(x: 300.3, y: 125.3, width: 100, height: 100)))  // 100 px = 50 pt at 2 px/pt
+        // A styled circle carries its options; the radius rule does not change.
+        let styled = ClientSession.mark(for: .circle(x: 500, y: 250, r: 100, style: InkStyle(color: InkColor("red"), fill: InkColor(0x00000080), width: 8, id: "c")), mapping: m)
+        #expect(near(styled?.rect, circle?.rect ?? .null) && styled?.style == InkStyle(color: InkColor("red"), fill: InkColor(0x00000080), width: 8, id: "c"))
+        #expect(ClientSession.mark(for: .circle(x: 500, y: 250, r: 100, style: .plain), mapping: m)?.style == nil)
+        // Skydive shapes: every point through the frame mapping, lengths at 2 px/pt.
+        let line = ClientSession.mark(for: .line(x1: 0, y1: 0, x2: 999, y2: 499, style: .plain), mapping: m)
+        #expect(line?.kind == "line" && line?.point == CGPoint(x: 599.8, y: 299.8) && line?.style == nil)
+        #expect(near(line?.rect, CGRect(x: 100.3, y: 50.3, width: 499.5, height: 249.5)))
+        let arc = ClientSession.mark(for: .arc(x: 500, y: 250, r: 100, start: -90, end: 0, style: InkStyle(width: 8)), mapping: m)
+        #expect(near(arc?.rect, CGRect(x: 300.3, y: 125.3, width: 100, height: 100)) && arc?.start == -90 && arc?.endAngle == 0 && arc?.style?.width == 8)
+        let poly = ClientSession.mark(for: .polyline(points: [InkPoint(0, 0), InkPoint(999, 499), InkPoint(500, 0)], style: .plain), mapping: m)
+        #expect(poly?.points == [CGPoint(x: 100.3, y: 50.3), CGPoint(x: 599.8, y: 299.8), CGPoint(x: 350.3, y: 50.3)])
+        #expect(near(poly?.rect, CGRect(x: 100.3, y: 50.3, width: 499.5, height: 249.5)))
+        let rect = ClientSession.mark(for: .rect(x1: 0, y1: 0, x2: 999, y2: 499, style: InkStyle(fill: InkColor("pink"))), mapping: m)
+        #expect(near(rect?.rect, CGRect(x: 100.3, y: 50.3, width: 499.5, height: 249.5)) && rect?.style?.fill == InkColor("pink"))
+        let label = ClientSession.mark(for: .label(x: 500, y: 250, text: "[sf:star.fill]", style: InkStyle(size: 24)), mapping: m)
+        #expect(label == GuideMark(kind: "label", point: CGPoint(x: 350.3, y: 175.3), rect: CGRect(x: 350.3, y: 175.3, width: 0, height: 0),
+                                   label: "[sf:star.fill]", style: InkStyle(size: 24)))
+        #expect(ClientSession.pxToPt(8, m) == 4 && ClientSession.pxToPt(24, m) == 12)  // width/size: pixels to points
+        // `erase` with no id is a clear; with one it names the drawing.
+        #expect(ClientSession.mark(for: .eraseInk(id: nil), mapping: nil) == GuideMark(kind: "clear"))
+        #expect(ClientSession.mark(for: .eraseInk(id: "box_1"), mapping: nil) == GuideMark(kind: "erase", inkID: "box_1"))
+        #expect(ClientSession.mark(for: .line(x1: 0, y1: 0, x2: 9, y2: 9, style: .plain), mapping: nil) == nil)
         let arrow = ClientSession.mark(for: .arrow(x1: 0, y1: 0, x2: 999, y2: 499), mapping: m)
         #expect(arrow?.point == CGPoint(x: 599.8, y: 299.8))
         let hl = ClientSession.mark(for: .highlight(x: 0, y: 0, w: 1000, h: 500), mapping: m)
@@ -156,6 +185,29 @@ final class FakeSink: PCMSink {
         b.draw(.init(shape: "circle", rect: .zero, color: .blue, until: t0 + 60))
         b.clearInk()
         #expect(b.ink.isEmpty && b.holdUntil == nil)
+    }
+
+    @Test func inkIdsEraseOneDrawing() {
+        let b = BuddyModel()
+        let t0 = BuddyModel.now
+        b.draw(.init(shape: "line", rect: .zero, color: .red, until: t0 + 60, fill: .yellow, width: 4, size: nil,
+                     points: nil, start: nil, endAngle: nil, inkID: "l1"))
+        b.draw(.init(shape: "text", rect: .zero, color: .blue, until: t0 + 60, text: "Hi", size: 14, inkID: "t1"))
+        b.draw(.init(shape: "polyline", rect: .zero, color: .green, until: t0 + 60, points: [.zero, CGPoint(x: 1, y: 1)]))
+        b.draw(.init(shape: "arc", rect: .zero, color: .green, until: t0 + 60, start: 0, endAngle: 90, inkID: "t1"))
+        #expect(b.ink.map(\.inkID) == ["l1", "t1", nil, "t1"])
+        b.erase(inkID: "t1")  // every drawing with that id, nothing else
+        #expect(b.ink.map(\.inkID) == ["l1", nil] && b.ink.map(\.shape) == ["line", "polyline"])
+        b.erase(inkID: "nope")
+        #expect(b.ink.count == 2)
+        b.point(to: CGPoint(x: 10, y: 10), hold: 3)
+        b.erase(inkID: "l1")  // unlike clear, a held Guide point stays
+        #expect(b.ink.count == 1 && b.holdUntil != nil)
+        b.clearInk()
+        #expect(b.ink.isEmpty && b.holdUntil == nil)
+        // The SF Symbol helper tints and sizes; an unknown name draws nothing.
+        #expect(InkLayer.symbolImage("star.fill", size: 20, color: .red)?.size.height ?? 0 > 10)
+        #expect(InkLayer.symbolImage("no.such.symbol", size: 20, color: .red) == nil)
     }
 
     @MainActor @Test func escapeClearsInkAndStopsSpeech() {

@@ -18,9 +18,9 @@ struct PopoverView: View {
             if state.status == .connected {
                 sending.padding(.horizontal, 14).padding(.bottom, 10)
             }
-            askField.padding(.horizontal, 14)
+            composer.padding(.horizontal, 14)
             talkHint.padding(.horizontal, 14).padding(.top, 6)
-            mode.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+            mode.padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 12)
             if let t = state.current {
                 Divider().overlay(P.hairline)
                 now(t).padding(14)
@@ -90,12 +90,30 @@ struct PopoverView: View {
         }
     }
 
+    /// The Skydive-style composer: one glass platter holding the ask field
+    /// (text + voice) and, under a hairline, the pill-shaped mode switch.
+    var composer: some View {
+        VStack(spacing: 0) {
+            askField.padding(.leading, 7).padding(.trailing, 10)
+            // The hairline turns into the accent gradient while the field has focus.
+            Rectangle()
+                .fill(askFocused ? AnyShapeStyle(Theme.Gradient.accentHorizontal) : AnyShapeStyle(P.hairline))
+                .frame(height: askFocused ? 1.5 : 0.5)
+            ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).padding(8)
+        }
+        .glassPlatter(material: .hudWindow)
+    }
+
     var askField: some View {
         HStack(spacing: 8) {
             Button { state.listening ? state.stopListening() : state.startListening() } label: {
                 ZStack {
-                    Circle().fill(state.listening ? P.canopy : Color.clear)
-                    Circle().stroke(state.listening ? Color.clear : P.canopy, lineWidth: 1.2)
+                    if state.listening {
+                        Circle().stroke(P.canopy.opacity(0.30), lineWidth: 3).scaleEffect(1.2)
+                        Circle().fill(Theme.Gradient.accentHorizontal)
+                    } else {
+                        Circle().stroke(P.canopy, lineWidth: 1.2)
+                    }
                     Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(state.listening ? .white : P.canopy)
                 }
@@ -111,11 +129,7 @@ struct PopoverView: View {
                 .focused($askFocused)
                 .onSubmit { state.ask(state.draft) }
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 8)
-        .frame(height: 40)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.surfaceSunken))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(askFocused ? P.canopy.opacity(0.6) : P.hairline, lineWidth: askFocused ? 1.5 : 0.5))
+        .frame(height: 44)
     }
 
     /// The talk shortcut, in words, right under the field (users asked for a
@@ -151,8 +165,7 @@ struct PopoverView: View {
 
     var mode: some View {
         VStack(alignment: .leading, spacing: 7) {
-            liveToggle.padding(.bottom, 3)
-            ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
+            liveToggle
             Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
                  : state.mode.note).font(T.callout).foregroundStyle(P.ink2)

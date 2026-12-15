@@ -59,6 +59,12 @@ final class AppState: ObservableObject {
     @Published var countdown: Int { didSet { defaults.set(countdown, forKey: "countdown") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
+    /// The Blossom in the Dock: a petal that brightens with the voice and
+    /// turns with the companion's state. On by default only when Skywan shows
+    /// a Dock icon; turning it on gives a menu-bar-only Skywan one.
+    @Published var blossomDockTile: Bool {
+        didSet { defaults.set(blossomDockTile, forKey: BlossomDockTile.settingKey); BlossomDockTile.shared.refresh() }
+    }
     @Published var speed: Double { didSet { defaults.set(speed, forKey: "speed") } }
     @Published var letModelSeeSkywan: Bool { didSet { defaults.set(letModelSeeSkywan, forKey: "seeSkywan") } }
     @Published var onboarded: Bool { didSet { defaults.set(onboarded, forKey: "onboarded") } }
@@ -148,6 +154,7 @@ final class AppState: ObservableObject {
         countdown = d.object(forKey: "countdown") as? Int ?? 3
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        blossomDockTile = d.object(forKey: BlossomDockTile.settingKey) as? Bool ?? (NSApp?.activationPolicy() == .regular)
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeSkywan = d.bool(forKey: "seeSkywan")
         onboarded = d.bool(forKey: "onboarded")
@@ -597,6 +604,8 @@ extension Step {
         case .arrow: return "Drew an arrow"
         case .highlight: return "Highlighted"
         case .clearInk: return "Cleared the drawings"
+        case .remember(let t): return "Remembered \"\(t)\""
+        case .forget(let t): return "Forgot \"\(t)\""
         default: return line
         }
     }

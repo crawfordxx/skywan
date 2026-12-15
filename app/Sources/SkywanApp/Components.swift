@@ -30,36 +30,41 @@ struct Keycap: View {
     }
 }
 
-/// Dry-run | Background | Drive | Guide, styled like the mock (white selected segment on a sunken track).
+/// Dry-run | Background | Drive | Guide: a pill-shaped switch. The selected
+/// mode is a gradient capsule that slides between the segments.
 struct ModeSegments: View {
     @Binding var mode: InputMode
     var driveAllowed: Bool
+    @Namespace private var selection
     var body: some View {
         HStack(spacing: 2) {
             ForEach(InputMode.allCases, id: \.self) { m in
                 let disabled = m == .drive && !driveAllowed
-                Button { if !disabled { mode = m } } label: {
+                let on = mode == m
+                Button { if !disabled { withAnimation(Theme.Motion.snappy) { mode = m } } } label: {
                     Text(m.title)
-                        .font(.system(size: 12, weight: mode == m ? .semibold : .regular))
-                        .foregroundStyle(disabled ? P.ink3 : P.ink)
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? .white : (disabled ? P.ink3 : P.ink2))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 24)
+                        .frame(height: 26)
                         .background {
-                            if mode == m {
-                                RoundedRectangle(cornerRadius: Theme.Radius.segment).fill(P.surface)
-                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+                            if on {
+                                Capsule()
+                                    .fill(Theme.Gradient.accentHorizontal)
+                                    .shadow(color: P.canopy.opacity(0.35), radius: 4, y: 2)
+                                    .matchedGeometryEffect(id: "selection", in: selection)
                             }
                         }
-                        .contentShape(Rectangle())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help(disabled ? "Turn on Allow Drive mode in Settings first" : m.note)
                 .accessibilityLabel(m.title)
-                .accessibilityAddTraits(mode == m ? .isSelected : [])
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 9).fill(P.surfaceSunken))
+        .padding(3)
+        .background(Capsule().fill(P.ink.opacity(0.06)))
         .animation(Theme.Motion.snappy, value: mode)
     }
 }

@@ -20,8 +20,8 @@ from ..act.executor import ExecResult
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
 from ..commands import (
-    GUIDE_VERBS, MAX_LABEL_CHARS, MUTATING, NORM1000, Command, LineParser, Rejected, coordinate_space, element_name,
-    parse_line, quote,
+    GUIDE_VERBS, INK_VERBS, MAX_LABEL_CHARS, MUTATING, NORM1000, Command, LineParser, Rejected, coordinate_space,
+    element_name, parse_line, quote,
 )
 from ..decide import base as dq
 from ..decide.base import Decider
@@ -125,8 +125,12 @@ class Brain:
         user_idle: Callable[[], float] | None = None,
         pointer=None,
         elements=None,
+        memory=None,
     ):
         self.provider = provider
+        # Permanent memory (skywan.memory.Memory); None = off. `remember`/`forget`
+        # lines write it, and its facts are shown to the planner every turn.
+        self.memory = memory
         # Pointer lane for `point "..."` lines; None = not available here.
         self.pointer = pointer
         # Accessibility element tables from the client (elements.ElementStore);
@@ -302,6 +306,10 @@ class Brain:
             return
         if cmd.verb == "note":
             self.tasks.note(cmd.args["text"])
+        elif cmd.verb == "remember":
+            self._remember(cmd)
+        elif cmd.verb == "forget":
+            self._forget(cmd)
         elif cmd.verb == "task":
             self._task_cmd(cmd)
         elif cmd.verb == "say":
@@ -342,6 +350,33 @@ class Brain:
             timing.extra["error"] = res.error
             self.feedback.append(f"{cmd.as_written} failed: {res.error}")
         self._finish_timing(timing)
+
+    def _remember(self, cmd: Command) -> None:
+        text = cmd.args["text"]
+        if self.memory is None:
+            self.feedback.append("remember: permanent memory is off in settings")
+            return
+        try:
+            result = self.memory.add(text)
+        except ValueError as exc:
+            self.feedback.append(f"remember failed: {exc}")
+            return
+        self.print(f'remember: "{text}"')
+        if result.evicted:
+            self.feedback.append("memory budget reached; forgot: " + " | ".join(result.evicted))
+
+    def _forget(self, cmd: Command) -> None:
+        text = cmd.args["text"]
+        if self.memory is None or not self.memory.forget(text):
+            self.feedback.append(f'forget: nothing in memory matches "{text}"')
+        else:
+            self.print(f'forget: "{text}"')
+
+    def _memory_lines(self) -> list[str]:
+        if self.memory is None:
+            return []
+        facts = self.memory.for_prompt()
+        return [f"Memory from earlier sessions (facts about the user): {facts}"] if facts else []
 
     async def _point(self, cmd: Command, timing: ActionTiming, frame: Frame) -> None:
         """Hand one instruction to the pointer lane; gate and run each line it returns."""
@@ -489,7 +524,7 @@ class Brain:
             confirmed=self.confirmed,
             feedback=self.feedback,
             tasks_summary=self.tasks.summary(),
-            notes=self.tasks.notes(a.id if a else None),
+            notes=self._memory_lines() + self.tasks.notes(a.id if a else None),
             transcript=self.transcript,
             cursor_px=cursor_px,
             hints=self.hints,
@@ -528,6 +563,9 @@ class Brain:
                 await self._dispatch(cmd, timing, frame, assessment)
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
+                    self._task_mutated = True
+                if cmd.verb in INK_VERBS or cmd.verb == "point":
+                    self._task_showed = True
                 if not self.cfg.dry_run and cmd.verb in MUTATING:
                     w = asyncio.create_task(self._watch_app_response(timing))
                     watchers.append(w)
@@ -801,6 +839,8 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self._task_mutated = False  # any mutating command since the task started
+        self._task_showed = False  # ink or point lines drawn on the overlay (invisible to the app frame)
         start = self.clock.now()
         if self.tasks.active() is None:
             self.tasks.add(task, activate=True)
@@ -882,6 +922,12 @@ class Brain:
                 break
             if self._done_summary is not None:
                 summary = self._done_summary
+                if self._task_showed and not self._task_mutated:
+                    # The task only drew on the overlay (ink, labels, points): the overlay is
+                    # not in the app's frame, so step_done cannot confirm it and would only
+                    # make the planner draw everything again.
+                    result.status, result.summary = "done", summary
+                    break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:

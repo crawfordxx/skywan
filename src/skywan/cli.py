@@ -469,6 +469,7 @@ async def _run_async(args, cfg: Config) -> int:
     from .capture.ring import FrameRing
     from .clock import SessionClock
     from .decide import get_decider
+    from .memory import Memory
     from .providers import get_provider
     from .providers._http import aclose_all
     from .safety import KillSwitch, SafetyGate, terminal_confirm
@@ -525,6 +526,7 @@ async def _run_async(args, cfg: Config) -> int:
                            frames_per_turn=cfg.frames_per_turn, app_response_timeout_s=cfg.app_response_timeout_s,
                            coordinate_space=cfg.coordinate_space,
                            dry_run=not live, show_events=not args.quiet),
+        memory=Memory(cfg.data_dir, account=cfg.memory_account, max_words=cfg.memory_words) if cfg.memory_enabled else None,
     )
 
     monitor = None
@@ -861,6 +863,19 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="expose local brain tools over stdio or HTTP")
     mcp.add_argument("--http", metavar="127.0.0.1:8766")
     mcp.set_defaults(func=cmd_mcp)
+    c = sub.add_parser("companion", help="run as a host-embedded companion over a unix settings socket")
+    c.add_argument("--config", help="TOML config path")
+    socket = c.add_mutually_exclusive_group()
+    socket.add_argument("--connect", metavar="PATH", help="connect to the host's settings socket (default role)")
+    socket.add_argument("--listen", metavar="PATH", help="listen on PATH for one host connection")
+    c.add_argument("--socket", metavar="PATH", help="settings socket path, same as --connect (default SKYWAN_SETTINGS_SOCKET)")
+    c.add_argument("--token", help="settings token (default SKYWAN_SETTINGS_TOKEN; printed when generated for --listen)")
+    c.add_argument("--build", help="build string for `agent-ready <build>` (default skywan/<version>)")
+    c.add_argument("--reconnect", action=argparse.BooleanOptionalAction, default=True,
+                   help="connect mode: retry while the host socket is missing or drops (default)")
+    c.add_argument("--keep-running", action="store_true",
+                   help="connect mode: stay alive after a handoff instead of exiting")
+    c.set_defaults(func=cmd_companion)
     return p
 
 
@@ -947,6 +962,25 @@ def cmd_serve(args):
 def cmd_mcp(args):
     from .mcp import run
     run(args.http)
+
+
+def cmd_companion(args) -> int:
+    from .companion import BUILD, CompanionError, CompanionServer
+
+    cfg = load_config(getattr(args, "config", None))
+    try:
+        server = CompanionServer.from_env(
+            cfg, path=args.listen or args.connect or args.socket, role="listen" if args.listen else "connect",
+            token=args.token, build=args.build or BUILD, reconnect=args.reconnect,
+            keep_running_after_handoff=True if args.keep_running else None,
+        )
+    except CompanionError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    where = "listening on" if server.role == "listen" else "connecting to"
+    print(f"companion {where} {server.path}" + (f" (token {server.token})" if server.token_generated else ""),
+          flush=True)
+    return server.run()
 
 
 def main(argv: list[str] | None = None) -> int:

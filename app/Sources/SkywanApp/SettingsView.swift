@@ -79,6 +79,13 @@ struct SettingsView: View {
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle(isOn: $state.blossomDockTile) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show the Blossom in the Dock")
+                        Text("A petal that brightens with your voice and turns with Skywan's state. On: Skywan gets a Dock icon.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
             }
             safetySection
             brainSection

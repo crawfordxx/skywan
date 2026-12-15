@@ -177,13 +177,14 @@ public enum EventPlanner {
             return [OSEvent(.keyUp, key: k, flags: held.flags)]
         case .wait(let ms):
             return [OSEvent(.sleep, ms: ms)]
-        case .inspect, .say, .done, .note, .taskAdd, .taskActivate, .taskDone:
+        case .inspect, .say, .done, .note, .remember, .forget, .taskAdd, .taskActivate, .taskDone:
             return []
         case .pressElement, .typeElement, .focusElement:
             return []  // acted on through accessibility, not planned as OS events
         case .open:
             return []  // done through NSWorkspace, not OS input events
-        case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk:
+        case .pointAt, .pointElement, .circle, .arrow, .highlight, .clearInk,
+             .line, .arc, .polyline, .rect, .label, .eraseInk:
             return []  // drawn on the overlay only: never an OS event
         }
     }

@@ -70,9 +70,11 @@ skywan run --live    --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --t
 | `open` 命令本地执行 | ✅ 0.2 | 主目录文件夹、路径、按名字启动 App（LaunchServices） |
 | 规划提示词面向 GLM 调优 | ✅ 0.2 | `open` 进命令表、禁止"只描述不动手"、few-shot |
 | 兼容 Freefall 配置 | ✅ 0.2 | `FREEFALL_*` 环境变量、`~/.config/freefall/config.toml`、`freefall` 命令别名 |
-| Skydive 墨迹语法（line/arc/polyline/rect/label/selection） | 🔜 0.3 | 见 [Skydive 能力对照](docs/skydive-parity.md) |
-| 永久记忆（diff 行更新，词数预算） | 🔜 0.3 | Skydive 的 memory.* 协议 |
-| 宿主嵌入协议（设置套接字） | 🔜 0.3 | 把 Skywan 嵌进任何 App（像 ChatGPT 嵌 Skydive） |
+| Skydive 墨迹语法（line/arc/polyline/rect/label/erase，颜色/线宽/id） | ✅ 0.3 | Python + Swift 双解析器，Overlay 真绘制；GLM 5.4 实测画圈 + 标签 |
+| 永久记忆（`remember` / `forget`，词数预算，`+/-` diff 更新） | ✅ 0.3 | `~/.skywan/memory/<account>.md`，下一会话自动进上下文；实测记忆召回与遗忘 |
+| 宿主嵌入协议（设置套接字，Skydive 同款） | ✅ 0.3 | `skywan companion`，`protocol/skywan-companion-protocol.md`，含 Electron 宿主示例 |
+| Skydive 风格 UI（Blossom Dock 花瓣、玻璃 Composer、靛蓝渐变、新图标） | ✅ 0.3 | Settings → General → "Show the Blossom in the Dock" |
+| 只画不改的任务不再被 step_done 反复重做 | ✅ 0.3 | 墨迹在 App 帧之外，验证看不见；实测修复 |
 | 实时语音 + 视频级屏幕流（WebRTC） | 🔜 0.4 | 对接 OpenAI Realtime / Gemini Live / 自建端点 |
 | 远程控制另一台 Mac | 🔜 0.5 | 配对码 + 分片流 |
 
@@ -157,9 +159,8 @@ args = ["mcp"]
 
 ## 路线图
 
-- 0.3 墨迹语法扩展、永久记忆、宿主嵌入协议（设置套接字）
-- 0.4 实时语音 + 视频级屏幕流（WebRTC），Live 模式对接 OpenAI Realtime
-- 0.5 远程控制另一台 Mac；签名公证的下载包
+- 0.4 实时语音 + 视频级屏幕流（WebRTC），Live 模式对接 OpenAI Realtime；多屏合成 + 缩略图
+- 0.5 远程控制另一台 Mac；录屏教学；签名公证的下载包
 
 ## 许可
 

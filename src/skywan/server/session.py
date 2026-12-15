@@ -8,6 +8,7 @@ import uuid
 from contextlib import AsyncExitStack
 from dataclasses import asdict
 from io import BytesIO
+from pathlib import Path
 
 from PIL import Image
 
@@ -18,6 +19,7 @@ from ..commands import PIXELS
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..decide import Question, get_decider
+from ..memory import Memory
 from ..providers import get_provider
 from ..tasks import TaskStore
 from ..elements import ElementStore
@@ -59,6 +61,8 @@ class Session:
         self.clock = SessionClock()
         self.ring = FrameRing(cfg.ring_size)
         self.tasks = TaskStore()
+        # Permanent memory the planner's `remember`/`forget` lines write.
+        self.memory = Memory(Path(cfg.data_dir), account=cfg.memory_account, max_words=cfg.memory_words) if cfg.memory_enabled else None
         self.mode = "dry-run"
         self.modes = {"dry-run"}
         self.consent = False
@@ -419,6 +423,7 @@ class Session:
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
             elements=self.elements if self.target_app and not self.local else None,
             telemetry=self.telemetry,
+            memory=self.memory,
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.max_turns,

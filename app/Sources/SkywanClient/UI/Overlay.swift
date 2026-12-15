@@ -1,4 +1,5 @@
 import AppKit
+import SkywanCore
 import SwiftUI
 
 /// Transparent panel covering one screen at screen-saver level. Click-through
@@ -111,9 +112,21 @@ struct OverlayRootView: View {
     }
 }
 
+/// The SwiftUI colour of a grammar `COLOR` (name or hex).
+extension InkColor {
+    public var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: a) }
+}
+
 /// All ink on one screen, drawn in one canvas. Shapes are clipped to their
-/// `clip` rects (the target app's windows); labels are not, so a label next
-/// to a window edge stays readable.
+/// `clip` rects (the target app's windows); labels and text are not, so a
+/// label next to a window edge stays readable.
+///
+/// Skydive ink: `line` (rect.origin to `end`), `arc` (rect bounds the circle;
+/// `start`/`endAngle` degrees clockwise from 3 o'clock), `polyline`
+/// (`points`), `rect`, `circle` with an optional `fill`, and `label` lines as
+/// `text` or an SF Symbol (`symbol`). `width`/`size` are points; nil keeps the
+/// shape's own default. Every drawing carries the `inkID` the line named, so
+/// `erase id NAME` can take it back.
 struct InkLayer: View {
     let inks: [BuddyModel.Ink]
     let origin: CGPoint
@@ -125,14 +138,17 @@ struct InkLayer: View {
                 var c = ctx
                 c.opacity = ink.opacity(at: time)
                 let r = ink.rect.offsetBy(dx: -origin.x, dy: -origin.y)
-                if let clip = ink.clip, ink.shape != "label" {
+                let textLike = ["label", "text", "symbol"].contains(ink.shape)
+                if let clip = ink.clip, !textLike {
                     var p = Path()
                     for w in clip { p.addRect(w.offsetBy(dx: -origin.x, dy: -origin.y)) }
                     c.clip(to: p)
                 }
                 switch ink.shape {
                 case "circle":
-                    c.stroke(Path(ellipseIn: r), with: .color(ink.color), lineWidth: 3)
+                    let p = Path(ellipseIn: r)
+                    if let fill = ink.fill { c.fill(p, with: .color(fill)) }
+                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
                 case "highlight":
                     let p = Path(roundedRect: r.insetBy(dx: -3, dy: -3), cornerRadius: 6)
                     c.fill(p, with: .color(ink.color.opacity(0.14)))
@@ -142,9 +158,35 @@ struct InkLayer: View {
                     Self.arrow(&c, from: r.origin, to: CGPoint(x: e.x - origin.x, y: e.y - origin.y), color: ink.color)
                 case "label":
                     Self.label(&c, ink.text ?? "", near: r, size: size, color: ink.color)
+                case "line":
+                    guard let e = ink.end else { continue }
+                    var p = Path()
+                    p.move(to: r.origin)
+                    p.addLine(to: CGPoint(x: e.x - origin.x, y: e.y - origin.y))
+                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+                case "arc":
+                    guard let s = ink.start, let e = ink.endAngle else { continue }
+                    var p = Path()
+                    p.addArc(center: CGPoint(x: r.midX, y: r.midY), radius: min(r.width, r.height) / 2,
+                             startAngle: .degrees(Double(s)), endAngle: .degrees(Double(e)), clockwise: true)
+                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+                case "polyline":
+                    guard let pts = ink.points, pts.count >= 2 else { continue }
+                    var p = Path()
+                    p.move(to: CGPoint(x: pts[0].x - origin.x, y: pts[0].y - origin.y))
+                    for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.x - origin.x, y: q.y - origin.y)) }
+                    if pts.first == pts.last { p.closeSubpath() }
+                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
+                case "rect":
+                    let p = Path(r)
+                    if let fill = ink.fill { c.fill(p, with: .color(fill)) }
+                    c.stroke(p, with: .color(ink.color), style: Self.stroke(ink, default: 3))
                 case "text":
-                    c.draw(c.resolve(Text(ink.text ?? "").font(Theme.Typography.headline).foregroundColor(ink.color)),
-                           at: CGPoint(x: r.midX, y: r.midY))
+                    Self.text(&c, ink.text ?? "", at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 14, color: ink.color)
+                case "symbol":
+                    // `[sf:name]`: the grammar's symbol token, drawn tinted.
+                    let name = String((ink.text ?? "").dropFirst(4).dropLast())
+                    Self.symbol(&c, name, at: CGPoint(x: r.midX, y: r.midY), size: ink.size ?? 28, color: ink.color)
                 default:  // rect (inspect)
                     c.stroke(Path(roundedRect: r, cornerRadius: 6), with: .color(ink.color),
                              style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
@@ -153,6 +195,46 @@ struct InkLayer: View {
         }
         .allowsHitTesting(false)
     }
+
+    /// The line's `width N` (points), else the shape's own default.
+    static func stroke(_ ink: BuddyModel.Ink, default def: CGFloat) -> StrokeStyle {
+        StrokeStyle(lineWidth: ink.width ?? def, lineCap: .round, lineJoin: .round)
+    }
+
+    /// A `label X Y "text"` line: centred on the point, in its colour and size.
+    static func text(_ c: inout GraphicsContext, _ text: String, at p: CGPoint, size: CGFloat, color: Color) {
+        guard !text.isEmpty else { return }
+        let t = c.resolve(Text(text).font(.system(size: size, weight: .semibold)).foregroundColor(color))
+        c.draw(t, at: p)
+    }
+
+    /// An SF Symbol tinted `color`, centred on the point; nothing for an unknown name.
+    static func symbol(_ c: inout GraphicsContext, _ name: String, at p: CGPoint, size: CGFloat, color: Color) {
+        guard let img = symbolImage(name, size: size, color: color) else { return }
+        c.draw(Image(nsImage: img), at: p)
+    }
+
+    static func symbolImage(_ name: String, size: CGFloat, color: Color) -> NSImage? {
+        let key = "\(name)|\(size)|\(color)" as NSString
+        if let hit = symbolCache.object(forKey: key) { return hit }
+        let config = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return nil }
+        let img = NSImage(size: base.size, flipped: false) { rect in
+            base.draw(in: rect)
+            NSColor(color).setFill()
+            rect.fill(using: .sourceIn)
+            return true
+        }
+        symbolCache.setObject(img, forKey: key)
+        return img
+    }
+
+    /// Tinted symbols, cached: the canvas asks again at 60 fps while the drawing is up.
+    private static let symbolCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
 
     static func arrow(_ c: inout GraphicsContext, from a: CGPoint, to b: CGPoint, color: Color) {
         let angle = atan2(b.y - a.y, b.x - a.x), head: CGFloat = 14

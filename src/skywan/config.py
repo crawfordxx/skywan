@@ -182,6 +182,12 @@ class Config:
     runs_dir: str = "runs"
     log_sessions: bool = False  # serve: write one JSONL timing log per app session to runs_dir
     data_dir: str = str(Path.home() / ".skywan")
+    # Permanent memory across sessions (Skydive-style): one fact per line in
+    # <data_dir>/memory/<account>.md with a word budget and FIFO eviction.
+    # The planner writes it with `remember "..."` and `forget "..."`.
+    memory_enabled: bool = True
+    memory_words: int = 400
+    memory_account: str = "default"  # the host app's account id when it hands one over
 
     key_envs: dict[str, list[str]] = field(default_factory=lambda: {k: list(v) for k, v in DEFAULT_KEY_ENVS.items()})
     base_urls: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_BASE_URLS))

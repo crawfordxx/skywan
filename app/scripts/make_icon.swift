@@ -1,13 +1,17 @@
 #!/usr/bin/env swift
-// Generate Skywan's macOS AppIcon.icns from the brand Drop geometry.
+// Generate Skywan's macOS AppIcon.icns: the Blossom (six translucent petals
+// on the indigo → cyan gradient, a bright core) on a midnight squircle, the
+// same mark the Dock tile draws at rest (BlossomDockTile.swift, idle).
+//
 // Usage: swift app/scripts/make_icon.swift [output.icns]
+//   SKYWAN_ICON_PREVIEW=/tmp/icon.png also keeps the 512 px render.
 import AppKit
 import CoreGraphics
 import Foundation
 
 let outPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "app/Resources/AppIcon.icns"
 
-func color(_ hex: UInt32, alpha: CGFloat = 1.0) -> CGColor {
+func color(_ hex: UInt32, _ alpha: CGFloat = 1.0) -> CGColor {
     CGColor(
         colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
         components: [
@@ -19,8 +23,22 @@ func color(_ hex: UInt32, alpha: CGFloat = 1.0) -> CGColor {
     )!
 }
 
+func mix(_ a: UInt32, _ b: UInt32, _ t: Double) -> UInt32 {
+    func ch(_ shift: UInt32) -> UInt32 {
+        let x = Double((a >> shift) & 0xFF), y = Double((b >> shift) & 0xFF)
+        return UInt32((x + (y - x) * t).rounded())
+    }
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+// Accent stops, kept in step with Theme.Palette.Accent.
+let indigo: UInt32 = 0x5A5CF0, indigoHi: UInt32 = 0x8B8CFF, blue: UInt32 = 0x3B82F6
+let cyan: UInt32 = 0x22D3EE, cyanDeep: UInt32 = 0x0E9CBF
+let petals = 6
+
 func drawIcon(size px: Int) -> NSBitmapImageRep {
     let s = CGFloat(px)
+    let small = px <= 32
     let rep = NSBitmapImageRep(
         bitmapDataPlanes: nil,
         pixelsWide: px,
@@ -39,33 +57,32 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
     let ctx = NSGraphicsContext(bitmapImageRep: rep)!.cgContext
     let cs = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    // Flip to top-left origin so DropShape coordinates match SwiftUI directly.
+    // Flip to top-left origin so the geometry matches SwiftUI and the Dock tile.
     ctx.translateBy(x: 0, y: s)
     ctx.scaleBy(x: 1, y: -1)
 
-    // Standard macOS Big Sur+ icon inset (~9.7% margin, continuous-feel rounded rect).
+    // Standard macOS Big Sur+ icon inset (~9.7% margin), continuous rounded rect.
     let inset = s * (100.0 / 1024.0)
     let box = CGRect(x: inset, y: inset, width: s - 2 * inset, height: s - 2 * inset)
     let radius = box.width * 0.225
     let squircle = CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
-    // Subtle outer elevation shadow.
+    // Outer elevation shadow, then the tile.
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.032, color: color(0x000000, alpha: 0.32))
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.018), blur: s * 0.032, color: color(0x000000, 0.32))
     ctx.addPath(squircle)
     ctx.setFillColor(color(0x0E1222))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Clip to squircle for background + glow + rim.
     ctx.saveGState()
     ctx.addPath(squircle)
     ctx.clip()
 
-    // Stratos midnight gradient background.
+    // Midnight gradient background.
     let bgGrad = CGGradient(
         colorsSpace: cs,
-        colors: [color(0x1C233B), color(0x12172A), color(0x0B0E1A)] as CFArray,
+        colors: [color(0x1C2344), color(0x121730), color(0x0B0E1A)] as CFArray,
         locations: [0.0, 0.55, 1.0]
     )!
     ctx.drawLinearGradient(
@@ -75,88 +92,63 @@ func drawIcon(size px: Int) -> NSBitmapImageRep {
         options: []
     )
 
-    // Soft warm canopy ambient glow behind the Drop.
-    let glowGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0xFF6233, alpha: 0.34), color(0xFF6233, alpha: 0.10), color(0xFF6233, alpha: 0.0)] as CFArray,
-        locations: [0.0, 0.45, 1.0]
-    )!
-    let glowCenter = CGPoint(x: box.midX + box.width * 0.04, y: box.midY + box.height * 0.06)
-    ctx.drawRadialGradient(
-        glowGrad,
-        startCenter: glowCenter,
-        startRadius: 0,
-        endCenter: glowCenter,
-        endRadius: box.width * 0.58,
-        options: []
-    )
+    let c = CGPoint(x: box.midX, y: box.midY)
 
-    // Subtle crisp glass inner rim.
-    ctx.addPath(squircle)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.14))
-    ctx.setLineWidth(max(1.0, s * 0.008))
-    ctx.strokePath()
-
-    // Official Skywan DropShape geometry (28x28 box: tip (3,3), tangent (18.43,7.34), circle (16,16) r=9).
-    let dropBoxSize = box.width * 0.72
-    let dropOrigin = CGPoint(
-        x: box.midX - dropBoxSize * 0.50,
-        y: box.midY - dropBoxSize * 0.50
-    )
-    let k = dropBoxSize / 28.0
-    func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        CGPoint(x: dropOrigin.x + x * k, y: dropOrigin.y + y * k)
+    // Ambient indigo → cyan glow behind the blossom (the resting glow of the Dock tile).
+    if !small {
+        let glowGrad = CGGradient(
+            colorsSpace: cs,
+            colors: [color(indigo, 0.16), color(blue, 0.064), color(cyan, 0.0)] as CFArray,
+            locations: [0.0, 0.5, 1.0]
+        )!
+        ctx.drawRadialGradient(
+            glowGrad,
+            startCenter: c,
+            startRadius: 0,
+            endCenter: c,
+            endRadius: box.width * 0.62,
+            options: []
+        )
     }
 
-    let dropPath = CGMutablePath()
-    dropPath.move(to: pt(3, 3))
-    dropPath.addLine(to: pt(18.43, 7.34))
-    let c = pt(16, 16)
-    let a0 = atan2(7.34 - 16.0, 18.43 - 16.0)
-    let a1 = atan2(18.43 - 16.0, 7.34 - 16.0)
-    dropPath.addArc(center: c, radius: 9.0 * k, startAngle: a0, endAngle: a1, clockwise: false)
-    dropPath.closeSubpath()
+    // Six petals around the centre: the same orbit and radius as the Dock tile.
+    let orbit = s * 0.17
+    let pr = s * (small ? 0.14 : 0.13)
+    let alpha: CGFloat = small ? 0.85 : 0.58
+    for i in 0..<petals {
+        let t = Double(i) / Double(petals - 1)
+        let a = -CGFloat.pi / 2 + CGFloat(i) * 2 * .pi / CGFloat(petals)
+        let pc = CGPoint(x: c.x + orbit * cos(a), y: c.y + orbit * sin(a))
+        let g = CGGradient(
+            colorsSpace: cs,
+            colors: [color(mix(indigoHi, cyan, t), alpha), color(mix(indigo, cyanDeep, t), alpha * 0.92), color(mix(indigo, cyanDeep, t), 0)] as CFArray,
+            locations: [0.0, 0.78, 1.0]
+        )!
+        ctx.drawRadialGradient(
+            g,
+            startCenter: pc,
+            startRadius: 0,
+            endCenter: pc,
+            endRadius: pr,
+            options: []
+        )
+        if !small {
+            // A faint edge so each petal reads as a petal.
+            ctx.setStrokeColor(color(0xFFFFFF, 0.07))
+            ctx.setLineWidth(max(1, s * 0.006))
+            ctx.strokeEllipse(in: CGRect(x: pc.x - pr * 0.92, y: pc.y - pr * 0.92, width: pr * 1.84, height: pr * 1.84))
+        }
+    }
 
-    // Drop shadow under the Drop mark.
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.02), blur: s * 0.045, color: color(0xFF4514, alpha: 0.42))
-    ctx.addPath(dropPath)
-    ctx.setFillColor(color(0xFF6233))
-    ctx.fillPath()
-    ctx.restoreGState()
+    // Core: a bright centre.
+    let coreR = s * (small ? 0.055 : 0.035)
+    ctx.setFillColor(color(0xFFFFFF, small ? 0.95 : 0.55))
+    ctx.fillEllipse(in: CGRect(x: c.x - coreR, y: c.y - coreR, width: 2 * coreR, height: 2 * coreR))
 
-    // Canopy gradient fill on the Drop.
-    ctx.saveGState()
-    ctx.addPath(dropPath)
-    ctx.clip()
-    let dropGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [color(0xFF9666), color(0xFF6233), color(0xDF4216)] as CFArray,
-        locations: [0.0, 0.52, 1.0]
-    )!
-    ctx.drawLinearGradient(
-        dropGrad,
-        start: pt(3, 3),
-        end: pt(23, 24),
-        options: []
-    )
-
-    // Signature tilted specular highlight pill (matching assets/skywan-logo-light.png).
-    ctx.saveGState()
-    let specCenter = pt(13.6, 13.8)
-    ctx.translateBy(x: specCenter.x, y: specCenter.y)
-    ctx.rotate(by: -CGFloat.pi / 4.0)
-    let specRect = CGRect(x: -4.2 * k, y: -2.4 * k, width: 8.4 * k, height: 4.8 * k)
-    ctx.setFillColor(color(0xFFFFFF, alpha: 0.34))
-    ctx.fillEllipse(in: specRect)
-    ctx.restoreGState()
-
-    ctx.restoreGState()  // unclip drop
-
-    // Subtle crisp edge around the Drop for legibility at 16px/32px.
-    ctx.addPath(dropPath)
-    ctx.setStrokeColor(color(0xFFFFFF, alpha: 0.25))
-    ctx.setLineWidth(max(0.75, s * 0.005))
+    // Glass rim.
+    ctx.addPath(squircle)
+    ctx.setStrokeColor(color(0xFFFFFF, 0.14))
+    ctx.setLineWidth(max(1.0, s * 0.008))
     ctx.strokePath()
 
     ctx.restoreGState()  // unclip squircle

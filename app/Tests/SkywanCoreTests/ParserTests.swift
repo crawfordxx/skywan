@@ -100,4 +100,37 @@ import Testing
         #expect(Keys.flags(for: ["cmd", "shift"]) == 0x0012_0000)
         #expect(Keys.codes["return"] == 36)
     }
+
+    /// The Skydive ink grammar (mirror of tests/test_ink_grammar.py).
+    @Test func inkGrammar() {
+        let w = 128, h = 96
+        // Options in any order; commas, bullets, `stroke` as the bare colour; the last colour wins.
+        #expect(cmd("- line 10, 20, 30, 40 id underlined width 2 stroke blue", w: w, h: h)
+                == .line(x1: 10, y1: 20, x2: 30, y2: 40, style: InkStyle(color: InkColor("blue"), width: 2, id: "underlined")))
+        #expect(cmd("line 10 20 30 40 red #FF8800", w: w, h: h) == .line(x1: 10, y1: 20, x2: 30, y2: 40, style: InkStyle(color: InkColor(0xFF8800))))
+        #expect(cmd("circle 40 18 12 #00FF00AA fill #ff0000 stroke white width 8 id c1", w: w, h: h)
+                == .circle(x: 40, y: 18, r: 12, style: InkStyle(color: InkColor(0xFFFFFF), fill: InkColor(0xFF0000), width: 8, id: "c1")))
+        #expect(cmd("arc 100 50 20 270 630 purple", w: w, h: h) == .arc(x: 100, y: 50, r: 20, start: 270, end: 630, style: InkStyle(color: InkColor("purple"))))
+        #expect(cmd("polyline 10 10 50 80 90 10 width 3", w: w, h: h)
+                == .polyline(points: [InkPoint(10, 10), InkPoint(50, 80), InkPoint(90, 10)], style: InkStyle(width: 3)))
+        #expect(cmd("rect 80 16 4 4 orange fill #00000080 id box_1", w: w, h: h)
+                == .rect(x1: 4, y1: 4, x2: 80, y2: 16, style: InkStyle(color: InkColor("orange"), fill: InkColor(0x000000, alpha: 128.0 / 255), id: "box_1")))
+        #expect(cmd(#"label 100 50: “café”"#, w: w, h: h) == .label(x: 100, y: 50, text: "café", style: .plain))
+        #expect(cmd("label 100 50 'single quoted' black size 9", w: w, h: h) == .label(x: 100, y: 50, text: "single quoted", style: InkStyle(color: InkColor("black"), size: 9)))
+        #expect(cmd(#"label 100 50 "say \"hi\"""#, w: w, h: h) == .label(x: 100, y: 50, text: "say \"hi\"", style: .plain))
+        #expect(cmd("erase", w: w, h: h) == .eraseInk(id: nil) && cmd("ink erase id a-b_C9", w: w, h: h) == .eraseInk(id: "a-b_C9"))
+        // Verb, show flag and guide safety follow the grammar.
+        for line in ["line 1 1 9 9", "arc 5 5 4 0 90", "polyline 1 1 9 9", "rect 1 1 9 9", "label 5 5 \"x\"", "erase", "erase id a"] {
+            let c = cmd(line, w: w, h: h)
+            #expect(c?.isShow == true && c?.isGuideSafe == true && c?.isMutating == false, "\(line)")
+        }
+        #expect(cmd("erase id a")?.verb == "erase" && cmd("polyline 1 1 9 9")?.verb == "polyline")
+        // Streamed: a cut-off label is rejected, never parsed as prose.
+        var p = LineParser(width: w, height: h)
+        let out = p.feed("Line it up\nline 1 2 3 4 red\nlabel 5 5 \"oops\nerase id nope!\n")
+        #expect(out.compactMap(\.command) == [.line(x1: 1, y1: 2, x2: 3, y2: 4, style: InkStyle(color: InkColor("red")))])
+        #expect(out.compactMap { if case .rejected(let r) = $0.result { return r } else { return nil } }
+               == ["unterminated quoted string", "id must match [a-zA-Z0-9_-]{1,32}"])
+        #expect(p.prose == ["Line it up"])
+    }
 }

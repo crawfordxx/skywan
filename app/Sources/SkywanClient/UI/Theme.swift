@@ -13,11 +13,13 @@ public enum Theme {
     }
 
     public enum Palette {
-        public static let canopy = dynamic(0xFF6233, 0xFF7246)
-        public static let canopyHi = dynamic(0xFF8F61, 0xFF9C73)
-        public static let canopyDeep = dynamic(0xE34A1C, 0xF0582B)
-        public static let canopySoft = dynamic(0xFF6233, 0xFF7246, la: 0.12, da: 0.16)
-        public static let sky = dynamic(0x5E9BFF, 0x7EAFFF)
+        /// Skywan's accent is the first stop of its gradient (indigo → cyan),
+        /// the Skydive-like look the companion, composer and icon share.
+        public static let canopy = dynamic(0x5A5CF0, 0x8486FF)
+        public static let canopyHi = dynamic(0x8B8CFF, 0xA3A4FF)
+        public static let canopyDeep = dynamic(0x3E40C8, 0x5E60E8)
+        public static let canopySoft = dynamic(0x5A5CF0, 0x8486FF, la: 0.12, da: 0.18)
+        public static let sky = dynamic(0x0EA5C9, 0x4FDBFF)
         public static let hold = dynamic(0xF2A600, 0xFFBB2E)
         public static let holdDeep = dynamic(0xD48A00, 0xE8A010)
         public static let cutaway = dynamic(0xE3365A, 0xFF5577)
@@ -31,6 +33,19 @@ public enum Theme {
         public static let surfaceSunken = dynamic(0xF2F3F5, 0x15171C)
         public static let materialTint = dynamic(0xFFFFFF, 0x1E2028, la: 0.72, da: 0.78)
         public static let stratos = Color(nsColor: NSColor(hex: 0x0E1222))
+
+        /// Fixed sRGB stops of the accent gradient, for AppKit drawing (the
+        /// Dock tile, the icon script, the wordmark) where a dynamic colour
+        /// is not wanted. Indigo → blue → cyan.
+        public enum Accent {
+            public static let indigo: UInt32 = 0x5A5CF0
+            public static let indigoHi: UInt32 = 0x8B8CFF
+            public static let indigoDeep: UInt32 = 0x3E40C8
+            public static let blue: UInt32 = 0x3B82F6
+            public static let cyan: UInt32 = 0x22D3EE
+            public static let cyanDeep: UInt32 = 0x0E9CBF
+            public static let stratos: UInt32 = 0x0E1222
+        }
     }
 
     public enum Gradient {
@@ -44,9 +59,20 @@ public enum Theme {
         public static func body(for s: BuddyState) -> LinearGradient {
             LinearGradient(colors: colors(for: s), startPoint: .topLeading, endPoint: .bottomTrailing)
         }
-        /// Altitude: high (cool) to horizon (warm), for onboarding art.
+        /// The Skywan accent gradient: indigo → cyan.
+        public static let accent = LinearGradient(
+            colors: [Color(nsColor: NSColor(hex: Palette.Accent.indigo)), Color(nsColor: NSColor(hex: Palette.Accent.blue)),
+                     Color(nsColor: NSColor(hex: Palette.Accent.cyan))],
+            startPoint: .topLeading, endPoint: .bottomTrailing)
+        /// The same gradient left to right, for pills and progress.
+        public static let accentHorizontal = LinearGradient(
+            colors: [Color(nsColor: NSColor(hex: Palette.Accent.indigo)), Color(nsColor: NSColor(hex: Palette.Accent.blue)),
+                     Color(nsColor: NSColor(hex: Palette.Accent.cyan))],
+            startPoint: .leading, endPoint: .trailing)
+        /// Altitude: indigo sky to a pale cyan horizon, for onboarding art.
         public static let altitude = LinearGradient(
-            colors: [Color(nsColor: NSColor(hex: 0x8DB3EC)), Color(nsColor: NSColor(hex: 0xC9D3EA)), Color(nsColor: NSColor(hex: 0xF6C9A8)), Color(nsColor: NSColor(hex: 0xF4A27C))],
+            colors: [Color(nsColor: NSColor(hex: 0x4F55D6)), Color(nsColor: NSColor(hex: 0x7C93F0)),
+                     Color(nsColor: NSColor(hex: 0xB8DCF7)), Color(nsColor: NSColor(hex: 0xEFF9FD))],
             startPoint: .top, endPoint: .bottom)
     }
 
@@ -65,6 +91,8 @@ public enum Theme {
 
     public enum Radius {
         public static let bubble: CGFloat = 14, popover: CGFloat = 14, window: CGFloat = 12, card: CGFloat = 10
+        /// Liquid-glass composer tray (the ask field and the mode pill).
+        public static let platter: CGFloat = 18
         public static let field: CGFloat = 8, button: CGFloat = 7, segment: CGFloat = 7, keycap: CGFloat = 8
     }
 
@@ -179,5 +207,70 @@ public struct FloatingSurface<S: Shape>: ViewModifier {
 extension View {
     public func floatingSurface<S: Shape>(_ shape: S, material: Material = .ultraThinMaterial) -> some View {
         modifier(FloatingSurface(shape: shape, material: material))
+    }
+
+    /// Liquid-glass platter (Skydive-style composer): a real
+    /// `NSVisualEffectView` behind the content, an 18 pt continuous radius,
+    /// a hairline border and a top highlight. Solid under Reduce Transparency
+    /// or Increase Contrast, like every other Skywan surface.
+    public func glassPlatter(material: NSVisualEffectView.Material = .hudWindow, radius: CGFloat = Theme.Radius.platter,
+                              tint: Color = Theme.Palette.materialTint) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let solid = Theme.Accessibility.reduceTransparency || Theme.Accessibility.increaseContrast
+            || ProcessInfo.processInfo.environment["SKYWAN_SOLID"] == "1"
+        return self
+            .background {
+                if solid {
+                    shape.fill(Theme.Palette.surface)
+                } else {
+                    shape.fill(tint)
+                        .background(GlassPlatter(material: material, radius: radius))
+                }
+            }
+            .clipShape(shape)
+            .overlay(
+                shape.stroke(Theme.Accessibility.increaseContrast ? Theme.Palette.ink.opacity(0.35) : Theme.Palette.hairline,
+                             lineWidth: Theme.Accessibility.increaseContrast ? 1 : 0.5)
+            )
+            .overlay(alignment: .top) {
+                // The thin light line that makes glass read as glass.
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(LinearGradient(colors: [.white.opacity(solid ? 0 : 0.45), .clear],
+                                           startPoint: .top, endPoint: .center),
+                            lineWidth: 1)
+                    .padding(0.5)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
+    }
+}
+
+/// The AppKit half of the glass platter: an `NSVisualEffectView` with the
+/// `.hudWindow` / `.popover` material, blurred against what is behind the
+/// window, clipped to a continuous rounded rectangle.
+public struct GlassPlatter: NSViewRepresentable {
+    public var material: NSVisualEffectView.Material
+    public var radius: CGFloat
+
+    public init(material: NSVisualEffectView.Material = .hudWindow, radius: CGFloat = Theme.Radius.platter) {
+        self.material = material
+        self.radius = radius
+    }
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.isEmphasized = true
+        v.wantsLayer = true
+        v.layer?.cornerCurve = .continuous
+        v.layer?.cornerRadius = radius
+        v.layer?.masksToBounds = true
+        return v
+    }
+
+    public func updateNSView(_ v: NSVisualEffectView, context: Context) {
+        v.material = material
+        v.layer?.cornerRadius = radius
     }
 }

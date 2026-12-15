@@ -66,6 +66,11 @@ public final class BuddyModel: ObservableObject {
     /// A drawing on the overlay. Shapes: circle, rect (inspect), highlight,
     /// arrow (from `rect.origin` to `end`), label (a bubble next to `rect`),
     /// text. Fades out over its last `fade` seconds.
+    /// Skydive ink adds line (origin to `end`), arc (`rect` bounds the circle,
+    /// `start`/`endAngle` in degrees clockwise from 3 o'clock), polyline
+    /// (`points`, global), rect (two corners), text (a `label` line: `size`
+    /// font size) and symbol (`text` is `[sf:name]`). `fill`, `width` and
+    /// `inkID` come from the line's options.
     public struct Ink: Identifiable, Equatable {
         public var id = UUID()
         public var shape: String
@@ -79,6 +84,16 @@ public final class BuddyModel: ObservableObject {
         /// points); nil draws anywhere.
         public var clip: [CGRect]?
         public var fade: Double = 0.8
+        /// Skydive ink options (nil = the shape's default). `width` and `size`
+        /// are points, converted from screenshot pixels by the session.
+        public var fill: Color? = nil
+        public var width: CGFloat? = nil
+        public var size: CGFloat? = nil
+        public var points: [CGPoint]? = nil
+        public var start: Int? = nil
+        public var endAngle: Int? = nil
+        /// `id NAME` on the line; `erase id NAME` removes it.
+        public var inkID: String? = nil
 
         public func opacity(at t: Double) -> Double {
             guard fade > 0 else { return t < until ? 1 : 0 }
@@ -187,6 +202,12 @@ public final class BuddyModel: ObservableObject {
     public func clearInk() {
         if !ink.isEmpty { ink.removeAll() }
         holdUntil = nil
+    }
+
+    /// `erase id NAME`: only the drawings made with that id go; the
+    /// companion's hold (a Guide point) stays.
+    public func erase(inkID: String) {
+        ink.removeAll { $0.inkID == inkID }
     }
 
     /// While set and in the future, the companion stays where it landed
