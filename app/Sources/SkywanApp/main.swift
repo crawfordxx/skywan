@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     let popover = NSPopover()
     var windows: [String: NSWindow] = [:]
     var hotkey: Hotkey?
+    var hotkeyDownAt: TimeInterval = 0
+    lazy var composer = ComposerWindow(state: state)
     var labelObserver: Any?
     var indicatorObserver: Any?
     var listeningObserver: Any?
@@ -80,10 +82,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.show("disclosure")
         }
 
+        // ⌃Space: hold to talk; a tap (under 0.3 s) opens the top-of-screen composer.
         hotkey = Hotkey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey),
-                        down: { [weak self] in self?.state.startListening() },
-                        up: { [weak self] in self?.state.stopListening() })
+                        down: { [weak self] in
+                            guard let self else { return }
+                            self.hotkeyDownAt = Date().timeIntervalSinceReferenceDate
+                            self.state.startListening()
+                        },
+                        up: { [weak self] in
+                            guard let self else { return }
+                            self.state.stopListening()
+                            if self.state.composerTap, Date().timeIntervalSinceReferenceDate - self.hotkeyDownAt < 0.3 {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.composer.show() }
+                            }
+                        })
         if !state.onboarded { show("onboarding") } else { state.connect() }
+    }
+
+    /// Deep links, for hosts and scripts: skywan://composer opens the top-of-screen
+    /// bar, skywan://close hides it, skywan://popover toggles the dialog,
+    /// skywan://stop stops the task, skywan://ask?text=... starts one.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            let target = (url.host ?? url.pathComponents.dropFirst().first ?? "").lowercased()
+            switch target {
+            case "composer", "bar": composer.show()
+            case "close": composer.hide(); popover.performClose(nil)
+            case "popover", "dialog": togglePopover()
+            case "stop": state.stop()
+            case "ask":
+                let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+                let text = comps?.queryItems?.first { $0.name == "text" }?.value ?? ""
+                if !text.isEmpty { state.ask(text); composer.show() }
+            default: break
+            }
+        }
     }
 
     func applicationWillTerminate(_ n: Notification) {
@@ -111,9 +144,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    /// Clicking the menu-bar icon toggles the dialog: open when closed, closed when open.
     @objc func togglePopover() {
         guard let b = statusItem?.button else { return }
-        if popover.isShown { popover.performClose(nil) } else { popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            composer.hide()
+            popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        }
     }
 
     func show(_ name: String) {
@@ -221,7 +260,11 @@ final class Hotkey {
             if GetEventKind(event) == UInt32(kEventHotKeyPressed) { hk.down() } else { hk.up() }
             return noErr
         }, 2, &types, me, &handler)
-        RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x4646_4C4C), id: 1), GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(keyCode, modifiers, EventHotKeyID(signature: OSType(0x4646_4C4C), id: 1), GetApplicationEventTarget(), 0, &ref)
+        if status != noErr {
+            // -9878: another app (or the system's input-source shortcut) owns the combo.
+            NSLog("Skywan: talk shortcut registration failed (OSStatus %d)", status)
+        }
     }
 
     deinit {

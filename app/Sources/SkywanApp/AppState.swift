@@ -59,6 +59,11 @@ final class AppState: ObservableObject {
     @Published var countdown: Int { didSet { defaults.set(countdown, forKey: "countdown") } }
     @Published var showBuddy: Bool { didSet { defaults.set(showBuddy, forKey: "showBuddy"); overlay.model.visible = showBuddy } }
     @Published var followCursor: Bool { didSet { defaults.set(followCursor, forKey: "followCursor"); overlay.model.followPointer = followCursor } }
+    /// The top-of-screen composer (Skydive / ChatGPT style): a tap of the talk
+    /// shortcut opens it, a hold still talks. `composerTopOffset` is the points
+    /// between the menu bar and the bar.
+    @Published var composerTap: Bool { didSet { defaults.set(composerTap, forKey: "composerTap") } }
+    @Published var composerTopOffset: Double { didSet { defaults.set(composerTopOffset, forKey: "composerTopOffset") } }
     /// The Blossom in the Dock: a petal that brightens with the voice and
     /// turns with the companion's state. On by default only when Skywan shows
     /// a Dock icon; turning it on gives a menu-bar-only Skywan one.
@@ -154,6 +159,8 @@ final class AppState: ObservableObject {
         countdown = d.object(forKey: "countdown") as? Int ?? 3
         showBuddy = d.object(forKey: "showBuddy") as? Bool ?? true
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
+        composerTap = d.object(forKey: "composerTap") as? Bool ?? true
+        composerTopOffset = d.object(forKey: "composerTopOffset") as? Double ?? 12
         blossomDockTile = d.object(forKey: BlossomDockTile.settingKey) as? Bool ?? (NSApp?.activationPolicy() == .regular)
         speed = d.object(forKey: "speed") as? Double ?? 0.5
         letModelSeeSkywan = d.bool(forKey: "seeSkywan")

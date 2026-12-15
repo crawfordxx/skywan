@@ -79,6 +79,19 @@ struct SettingsView: View {
                 }
                 Toggle("Show the buddy", isOn: $state.showBuddy)
                 Toggle("Follow my cursor when idle", isOn: $state.followCursor)
+                Toggle(isOn: $state.composerTap) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Open the top-of-screen bar with a tap of \(Skywan.talkShortcut)")
+                        Text("A glass bar under the menu bar to type or talk to Skywan, like Skydive and the ChatGPT app. Holding the keys still talks.")
+                            .font(T.callout).foregroundStyle(P.ink2)
+                    }
+                }
+                HStack {
+                    Text("Bar distance below the menu bar")
+                    Spacer()
+                    Slider(value: $state.composerTopOffset, in: 0...120, step: 2).frame(width: 150)
+                    Text("\(Int(state.composerTopOffset)) pt").font(T.caption).foregroundStyle(P.ink3).frame(width: 44, alignment: .trailing)
+                }
                 Toggle(isOn: $state.blossomDockTile) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Show the Blossom in the Dock")

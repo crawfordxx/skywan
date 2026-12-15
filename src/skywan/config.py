@@ -198,13 +198,23 @@ class Config:
             value = os.environ.get(name)
             if value:
                 return value
-        return None
+        # Bring your own key: a key saved with `skywan keys set` or pasted into
+        # Skywan.app (same Keychain service), so the CLI and the app share it.
+        from .keys import first_saved_key
+
+        return first_saved_key(self.key_envs.get(vendor, []))
 
     def api_key_source(self, vendor: str) -> str | None:
-        """Name of the env var that supplies the key (never the value)."""
+        """Name of the env var that supplies the key (never the value); with
+        " (Keychain)" appended when the key comes from a saved item."""
         for name in self.key_envs.get(vendor, []):
             if os.environ.get(name):
                 return name
+        from .keys import saved_key
+
+        for name in self.key_envs.get(vendor, []):
+            if saved_key(name):
+                return f"{name} (Keychain)"
         return None
 
     def base_url(self, vendor: str) -> str:

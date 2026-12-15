@@ -27,6 +27,14 @@ enum Shots {
             w.isOpaque = false
             w.backgroundColor = .clear
             w.contentView = host
+        case "composer":
+            let host = NSHostingView(rootView: ComposerBar(state: state, close: {}))
+            w = ComposerPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            w.isOpaque = false
+            w.backgroundColor = .clear
+            w.contentView = host
+            state.draft = "Open the Downloads folder and make a presentation about Skydive"
         case "onboarding-sayhi":
             w = AppWindows.make("onboarding", state: state)
             w.contentViewController = NSHostingController(rootView: OnboardingView(state: state, page: .sayHi, replied: true))

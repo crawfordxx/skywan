@@ -1,0 +1,174 @@
+import AppKit
+import SkywanClient
+import SkywanCore
+import SwiftUI
+
+/// The top-of-screen composer, as in Skydive and the ChatGPT app: a glass bar
+/// under the menu bar, centred on the display you are on, with the ask field,
+/// the talk button, the mode pill and the last reply. A tap of ⌃Space opens it
+/// (a hold still talks); Esc, Enter or clicking elsewhere closes it.
+final class ComposerWindow: NSObject, NSWindowDelegate {
+    let state: AppState
+    private(set) var window: ComposerPanel?
+
+    init(state: AppState) {
+        self.state = state
+        super.init()
+    }
+
+    var isVisible: Bool { window?.isVisible == true }
+
+    func toggle() { isVisible ? hide() : show() }
+
+    func show() {
+        let w = window ?? makeWindow()
+        window = w
+        position(w)
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: false)
+    }
+
+    func hide() { window?.orderOut(nil) }
+
+    private func makeWindow() -> ComposerPanel {
+        let w = ComposerPanel(contentRect: NSRect(x: 0, y: 0, width: ComposerBar.width, height: ComposerBar.height),
+                              styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.hasShadow = true
+        w.level = .floating
+        w.hidesOnDeactivate = true  // clicking another app puts the bar away
+        w.isMovableByWindowBackground = false
+        w.isReleasedWhenClosed = false
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        w.delegate = self
+        w.becomesKeyOnlyIfNeeded = false
+        let host = NSHostingView(rootView: ComposerBar(state: state, close: { [weak self] in self?.hide() }))
+        host.frame = NSRect(origin: .zero, size: NSSize(width: ComposerBar.width, height: ComposerBar.height))
+        w.contentView = host
+        return w
+    }
+
+    /// Centred at the top of the display under the pointer (else the main
+    /// display), `composerTopOffset` points below its visible top edge.
+    private func position(_ w: NSPanel) {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen else { return }
+        let visible = screen.visibleFrame
+        let offset = CGFloat(state.composerTopOffset)
+        let size = NSSize(width: ComposerBar.width, height: ComposerBar.height)
+        w.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - offset))
+    }
+}
+
+/// A panel that takes keyboard focus for its field without activating the app,
+/// like Spotlight: the app you were in keeps running behind it.
+final class ComposerPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+struct ComposerBar: View {
+    static let width: CGFloat = 720
+    static let height: CGFloat = 96
+    @ObservedObject var state: AppState
+    var close: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                talkButton
+                TextField("Ask Skywan to do something  ·  Enter to send, Esc to close", text: $state.draft)
+                    .textFieldStyle(.plain)
+                    .font(T.body)
+                    .foregroundStyle(P.ink)
+                    .focused($focused)
+                    .onSubmit { send() }
+                    .onExitCommand { close() }
+                if state.listening {
+                    levelBars
+                } else {
+                    sendButton
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 48)
+            Rectangle().fill(focused ? AnyShapeStyle(Theme.Gradient.accentHorizontal) : AnyShapeStyle(P.hairline)).frame(height: focused ? 1.5 : 0.5)
+            HStack(spacing: 10) {
+                ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent).frame(width: 300)
+                Spacer(minLength: 6)
+                Text(hint).font(T.caption).foregroundStyle(P.ink3).lineLimit(1)
+                Text("Hold").font(T.caption).foregroundStyle(P.ink2)
+                Keycap(text: Skywan.talkShortcut)
+                Text("to talk").font(T.caption).foregroundStyle(P.ink2)
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+        }
+        .frame(width: Self.width, height: Self.height)
+        .glassPlatter(material: .hudWindow)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+
+    private var hint: String {
+        if let t = state.current { return t.title.isEmpty ? "Working…" : t.title }
+        if let n = state.brainNote, state.status != .connected { return n }
+        return state.status == .connected ? "Connected · \(state.provider) \(state.model)" : "Not connected"
+    }
+
+    private func send() {
+        let text = state.draft
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        state.ask(text)
+        close()
+    }
+
+    private var talkButton: some View {
+        Button { state.listening ? state.stopListening() : state.startListening() } label: {
+            ZStack {
+                if state.listening {
+                    Circle().stroke(P.canopy.opacity(0.30), lineWidth: 3).scaleEffect(1.25)
+                    Circle().fill(Theme.Gradient.accentHorizontal)
+                } else {
+                    Circle().stroke(P.canopy, lineWidth: 1.2)
+                }
+                Image(systemName: "mic.fill").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(state.listening ? .white : P.canopy)
+            }
+            .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(state.listening ? "Stop listening" : "Talk")
+        .help("Talk: hold \(Skywan.talkShortcut)")
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(state.draft.isEmpty ? AnyShapeStyle(P.canopy.opacity(0.35)) : AnyShapeStyle(Theme.Gradient.accentHorizontal)))
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.defaultAction)
+        .disabled(state.draft.isEmpty)
+        .accessibilityLabel("Send")
+    }
+
+    /// The voice as five bars (the Blossom's idea): the level lifts them.
+    private var levelBars: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<5, id: \.self) { i in
+                let level = state.overlay.model.micLevel
+                let threshold = [0.05, 0.15, 0.3, 0.5, 0.7][i]
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(level > threshold ? AnyShapeStyle(Theme.Gradient.accentHorizontal) : AnyShapeStyle(P.canopy.opacity(0.25)))
+                    .frame(width: 3, height: 6 + CGFloat(i) * 3)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .accessibilityLabel(state.listening ? "Listening" : "")
+    }
+}
