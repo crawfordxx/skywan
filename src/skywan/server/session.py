@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import struct
+import sys
 import uuid
 from contextlib import AsyncExitStack
 from dataclasses import asdict
@@ -71,6 +72,9 @@ class Session:
         self.audio = bytearray()
         self.job = None
         self.current = None
+        self._send_lock = asyncio.Lock()  # one websocket frame at a time
+        self._reply_last = 0.0
+        self._reply_sending = False
         self.stopping = False
         self.stopped = set()
         self.state = {}
@@ -110,6 +114,12 @@ class Session:
             self.telemetry = Telemetry(cfg.runs_dir, self.clock, session_id=self.id)
 
     async def emit(self, kind, **data):
+        # One frame at a time: the reply preview is sent from its own task while
+        # the task flow sends commands, and concurrent ws.send() calls corrupt the stream.
+        async with self._send_lock:
+            await self._emit_now(kind, **data)
+
+    async def _emit_now(self, kind, **data):
         if self.ws is not None:
             await self.ws.send(
                 json.dumps(
@@ -479,15 +489,24 @@ class Session:
         self.job = asyncio.create_task(self.plan(b, t))
         return self.describe(t)
 
-    async def _reply_partial(self, text: str) -> None:
+    def _reply_partial(self, text: str) -> None:
         """The reply as it is written: sent as the label's `detail`, at most
-        every 100 ms, so the client can type it on screen while the model writes."""
+        every 100 ms, so the client can type it on screen while the model writes.
+        Called synchronously from the brain's stream loop; the send is scheduled
+        on the loop and skipped while one is still in flight."""
         import time as _time
         now = _time.monotonic()
-        if getattr(self, "_reply_last", 0.0) and now - self._reply_last < 0.1:
+        if self._reply_sending and now - self._reply_last < 0.1:
             return
         self._reply_last = now
-        await self.emit("computer.label.updated", label=self.status, detail=text[:400])
+        self._reply_sending = True
+        asyncio.ensure_future(self._reply_send(text))
+
+    async def _reply_send(self, text: str) -> None:
+        try:
+            await self.emit("computer.label.updated", label=self.status, detail=text[:400])
+        finally:
+            self._reply_sending = False
 
     async def fresh(self):
         if self.fresh_after is not None:
@@ -512,16 +531,20 @@ class Session:
                 await self.emit(
                     "error",
                     code=result.status,
-                    message="Task ended without verification",
+                    message=(result.error or "Task ended without verification")[:300],
                 )
         except TimeoutError:
             message = "Task exceeded its time limit"
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="timeout", message=message)
-        except Exception:
+        except Exception as exc:
+            # The client shows the short form; the brain log keeps the traceback.
+            import traceback
+            print(f"task failed: {type(exc).__name__}: {str(exc)[:300]}", file=sys.stderr, flush=True)
+            traceback.print_exc(limit=3)
             self.stopped.add(t.id)
-            await self.emit("error", code="task", message="Task failed")
+            await self.emit("error", code="task", message=f"Task failed: {type(exc).__name__}: {str(exc)[:160]}")
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()
@@ -584,9 +607,13 @@ class Session:
             self.stopped.add(t.id)
             self.tasks.note(message, t.id)
             await self.emit("error", code="timeout", message=message)
-        except Exception:
+        except Exception as exc:
+            # The client shows the short form; the brain log keeps the traceback.
+            import traceback
+            print(f"task failed: {type(exc).__name__}: {str(exc)[:300]}", file=sys.stderr, flush=True)
+            traceback.print_exc(limit=3)
             self.stopped.add(t.id)
-            await self.emit("error", code="task", message="Task failed")
+            await self.emit("error", code="task", message=f"Task failed: {type(exc).__name__}: {str(exc)[:160]}")
         self.tasks.done(t.id)
         self.current = None
         await self.publish_tasks()

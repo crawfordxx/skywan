@@ -166,6 +166,7 @@ class WireSink(Executor):
         await s.label("Working")
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
         if not reply or reply.get("ok") is not True:
+            print(f"client rejected {cmd.raw!r}: {(reply or {}).get('error') or 'no acknowledgement'}", file=sys.stderr, flush=True)
             return ExecResult(
                 cmd, error=(reply or {}).get("error") or "no acknowledgement"
             )

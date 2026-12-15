@@ -210,7 +210,7 @@ struct SettingsView: View {
                     keyDraft = KeychainDraft()
                 }
                 if KeychainStore.has(account: keyAccount) && !keyDraft.replacing {
-                    LabeledContent("Saved in Keychain") {
+                    LabeledContent("Saved") {
                         Button("Replace") { keyDraft.beginReplacement() }
                     }
                 } else {
@@ -223,8 +223,8 @@ struct SettingsView: View {
                         }.disabled(!keyDraft.canSave)
                     }
                 }
-                if keyDraft.saveFailed { Text("Could not save to Keychain. Try again.").foregroundStyle(.red) }
-                Text("Keys stay in your login Keychain. Skywan hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
+                if keyDraft.saveFailed { Text("Could not save the key. Try again.").foregroundStyle(.red) }
+                Text("Keys stay on this Mac in Skywan's own private store (no Keychain, no prompts). Skywan hands the selected model's key (and the OpenAI key, for voice) only to the brain it starts on this Mac, as that process's environment: never over the network, never to files or logs. Saving a key or changing the model restarts that brain. A brain you start yourself, or a remote one, uses its own environment.")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }

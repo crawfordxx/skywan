@@ -72,7 +72,7 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Overlay-only tasks are no longer redone by step_done | ✅ 0.3 | ink lives outside the app frame; fix verified live |
 | Top-of-screen composer (tap ⌃Space to open, hold still talks) | ✅ 0.4 | Skydive / ChatGPT-style glass bar; Enter sends, Esc closes; the menu-bar icon toggles the dialog; 0.5.1 follows the pointer across displays, optional "stays until closed" |
 | `skywan://composer` / `ask?text=` / `popover` / `stop` / `close` deep links | ✅ 0.4 | any web page or app can summon Skywan; see [docs/embedding.md](docs/embedding.md) |
-| Bring your own key: `skywan keys set glm` (Keychain, shared by CLI and app) | ✅ 0.4 | Zhipu personal or Coding Plan keys, OpenAI, ...; environment wins |
+| Bring your own key: paste it in Settings → Models; CLI: `skywan keys set glm` (private file) | ✅ 0.4–0.6 | **never touches the Keychain, no prompts**; Zhipu personal or Coding Plan keys, OpenAI, ...; environment wins |
 | Continuous voice session `--continuous` (VAD, wake word, barge-in, idle exit) | ✅ 0.4 | works with any chat model; tested with GLM 5.4 + local Whisper |
 | Local Whisper transcription `--stt whisper:small` (no key, offline) | ✅ 0.4 | openai-whisper / mlx_whisper / whisper-cli; simplified-Chinese nudge |
 | Remote control of another Mac: `skywan remote pair` + `serve --pair` + token | ✅ 0.4 | 10-minute pair code, Bearer or `?token=`, 401 otherwise; SSH tunnel example |

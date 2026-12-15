@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "skywan"
-version = "0.6.0"
+version = "0.6.1"
 description = "Open-source voice-and-screen computer-use agent for macOS that merges Freefall with the capabilities of OpenAI Skydive; works with any model (GLM, OpenAI, Anthropic, Gemini, OpenRouter, local)"
 readme = "README.md"
 license = { text = "MIT" }

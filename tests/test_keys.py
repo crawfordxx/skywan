@@ -9,9 +9,8 @@ from skywan.config import Config
 
 @pytest.fixture
 def file_store(tmp_path, monkeypatch):
-    monkeypatch.setattr(keys, "_macos_keychain", lambda: False)
     monkeypatch.setenv("SKYWAN_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(keys, "_fallback_path", None)
+    monkeypatch.setattr(keys, "_path", None)
     monkeypatch.setattr(keys, "_cache", {})
     yield tmp_path
 
@@ -42,7 +41,7 @@ def test_config_prefers_environment_then_saved_key(file_store, monkeypatch):
     assert cfg.api_key("glm") is None and cfg.api_key_source("glm") is None
     keys.save_key("GLM_API_KEY", "saved-key")
     assert cfg.api_key("glm") == "saved-key"
-    assert cfg.api_key_source("glm") == "GLM_API_KEY (Keychain)"
+    assert cfg.api_key_source("glm") == "GLM_API_KEY (saved)"
     monkeypatch.setenv("ZHIPU_API_KEY", "env-key")
     assert cfg.api_key("glm") == "env-key" and cfg.api_key_source("glm") == "ZHIPU_API_KEY"
 

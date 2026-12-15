@@ -81,7 +81,7 @@ def test_serve_says_where_the_key_came_from(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     monkeypatch.setenv("SKYWAN_APP_KEYS", "OPENROUTER_API_KEY")
     notes = serve_notes(Config(provider="openrouter:x/y", decider="local"))
-    assert notes == ["model openrouter:x/y uses OPENROUTER_API_KEY, from Skywan.app (Keychain)"]
+    assert notes == ["model openrouter:x/y uses OPENROUTER_API_KEY, from Skywan.app (Settings > Models)"]
     assert not any("sk-or" in n for n in notes)
     monkeypatch.delenv("SKYWAN_APP_KEYS")
     assert serve_notes(Config(provider="openrouter:x/y", decider="local"))[0].endswith("from this environment")
@@ -110,24 +110,21 @@ class _Run:
 
 
 def test_doctor_names_the_selected_model_and_its_key(monkeypatch):
+    """The CLI reads only the app's provider name and never the Keychain, so no
+    doctor or brain start can pop a Keychain prompt."""
     _clear_keys(monkeypatch)
-    monkeypatch.setenv("SKYWAN_KEYCHAIN_SERVICE", "ai.skywan.test")
     run = _Run("OpenRouter", True)
     app = app_selection(run)
-    assert app == ("OpenRouter", True)
-    keychain_call = run.calls[1]
-    assert keychain_call[:2] == ["/usr/bin/security", "find-generic-password"]
-    assert "-w" not in keychain_call and "-g" not in keychain_call  # never reads the secret
-    assert keychain_call[keychain_call.index("-s") + 1] == "ai.skywan.test"
+    assert app == ("OpenRouter", None)
+    assert len(run.calls) == 1 and run.calls[0][0].endswith("defaults")  # no `security` call at all
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app)
     assert lines[0] == ("Selected model: openrouter:x/y. Its key OPENROUTER_API_KEY is NOT set in this terminal "
                         "(export it or `skywan keys set openrouter`).")
-    assert "saved in the Keychain" in lines[1] and "only to the brain the app starts" in lines[1]
+    assert "Settings > Models" in lines[1] and "only to the brain the app starts" in lines[1]
 
     monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_OR_KEY)
     lines = selected_key_report(Config(provider="openrouter:x/y"), *app_selection(_Run("OpenRouter", False)))
     assert "available here (from $OPENROUTER_API_KEY)" in lines[0]
-    assert "no OPENROUTER_API_KEY is saved in the app" in lines[1]
     assert not any("sk-or" in line for line in lines)
 
     assert selected_key_report(Config(provider="fake:demo"), *app_selection(_Run("Demo", True))) == [

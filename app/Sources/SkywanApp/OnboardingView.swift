@@ -100,7 +100,7 @@ struct OnboardingView: View {
             return Copy(title: "Let Skywan use your apps", body: "Accessibility lets Skywan press buttons and type for you, and stop the moment you touch the mouse or keyboard.",
                         pane: "Privacy_Accessibility", waiting: "Waiting for Accessibility")
         case .model:
-            return Copy(title: "Pick a model", body: "Any provider works. Your key goes to the login Keychain and is handed only to the brain Skywan starts on this Mac.",
+            return Copy(title: "Pick a model", body: "Any provider works. Your key stays on this Mac in Skywan's private store and is handed only to the brain Skywan starts on this Mac.",
                         pane: "", waiting: "")
         case .share:
             return Copy(title: "What Skywan sends", body: "", pane: "", waiting: "")
@@ -211,7 +211,7 @@ struct OnboardingView: View {
             HStack(spacing: 8) {
                 if hasKey && !keyDraft.replacing {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(P.landed).font(.system(size: 12))
-                    Text("\(account) saved in Keychain").font(T.callout).foregroundStyle(P.ink2)
+                    Text("\(account) saved").font(T.callout).foregroundStyle(P.ink2)
                     Spacer()
                     Button("Replace") { keyDraft.beginReplacement() }.buttonStyle(LinkButton())
                 } else {

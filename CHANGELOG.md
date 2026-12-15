@@ -72,3 +72,9 @@ Skydive parity, phase 3.
 - No more permission prompt loops: the microphone is never started without its permission, and a ⌃Space tap no longer touches the microphone at all (the engine starts only after the keys are held 0.25 s).
 - Task ids restart with every brain, so a new task could update an old finished record from history (its hours-old `ended` hid the reply at once); a task that becomes active again is now a fresh record.
 - Status-bar item is icon-only while connected; the "Screen → company" sentence is optional (Settings) and always in the tooltip.
+
+## 0.6.1 — 2026-12-16
+
+- No Keychain anywhere, so no Keychain prompts ever: keys pasted in Settings → Models live in Skywan's own private store (`~/.skywan/keys-<service>.json`, 0600) and go only to the brain the app starts; `skywan keys set|list|remove` uses `~/.skywan/keys.json`; the CLI no longer queries the Keychain for anything (doctor, serve notes).
+- Why a task stopped is now shown on screen ("no frames captured (Screen Recording permission?)", "Task failed: …") instead of a bare ✗; the brain log keeps the traceback; `skywan://permissions` asks for Screen Recording and opens the pane.
+- Reply preview sends are serialized with the task flow's frames (concurrent ws.send corrupted the stream in tests).

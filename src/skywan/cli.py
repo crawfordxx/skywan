@@ -209,19 +209,15 @@ async def _local_servers(cfg: Config, transport=None) -> list[tuple[str, str]]:
 KEY_ENV_FOR = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY",
                "openrouter": "OPENROUTER_API_KEY", "glm": "GLM_API_KEY"}
 
-# Skywan.app: provider names in Settings -> brain vendor. Keys live in the
-# login Keychain (service ai.skywan.app, account = env var name) and reach
-# only the brain the app starts, as that process's environment.
+# Skywan.app: provider names in Settings -> brain vendor. Keys pasted in the app
+# stay in its own store and reach only the brain the app starts, as that
+# process's environment. The CLI never reads them.
 APP_ID = "ai.skywan.app"
 APP_PROVIDERS = {"openrouter": "openrouter", "openai": "openai", "anthropic": "anthropic", "gemini": "gemini",
                  "glm (智谱)": "glm", "local": "ollama", "demo": "fake"}
 # Set by Skywan.app on the brain it starts: the key env var names it supplied
 # from the Keychain (names only, never values). Present = the app started us.
 APP_KEYS_ENV = "SKYWAN_APP_KEYS"
-
-
-def app_keychain_service() -> str:
-    return os.environ.get("SKYWAN_KEYCHAIN_SERVICE") or APP_ID
 
 
 def _run_quiet(argv: list[str]):
@@ -233,21 +229,16 @@ def _run_quiet(argv: list[str]):
         return None
 
 
-def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
-    """(provider picked in Skywan.app, is its key saved in the Keychain).
+def app_selection(run=_run_quiet) -> tuple[str | None, None]:
+    """(provider picked in Skywan.app, None).
 
-    Reads the app's settings and asks the Keychain whether an item exists
-    (`security find-generic-password` without -g/-w: attributes only, the key
-    is never read or printed, and there is no prompt)."""
+    Only the provider name is read, from the app's defaults. Keys pasted into
+    the app live in its Keychain and go only to the brain the app starts; the
+    CLI never reads the Keychain, so it can never trigger a Keychain prompt."""
     r = run(["/usr/bin/defaults", "read", APP_ID, "provider"])
     if r is None or r.returncode != 0 or not r.stdout.strip():
         return None, None
-    name = r.stdout.strip()
-    account = KEY_ENV_FOR.get(APP_PROVIDERS.get(name.lower(), ""))
-    if account is None:
-        return name, None
-    k = run(["/usr/bin/security", "find-generic-password", "-s", app_keychain_service(), "-a", account])
-    return name, (None if k is None else k.returncode == 0)
+    return r.stdout.strip(), None
 
 
 def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bool | None) -> list[str]:
@@ -259,21 +250,16 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
     else:
         env = " or ".join(cfg.key_envs.get(key_vendor, [])) or f"a {key_vendor} key"
         src = cfg.api_key_source(key_vendor)
-        where = ("saved in the Keychain (`skywan keys remove` clears it)" if src and "(Keychain)" in src
+        where = ("saved with `skywan keys set`" if src and "(saved)" in src
                  else f"available here (from ${src})" if src else "NOT set in this terminal (export it or `skywan keys set " + key_vendor + "`)")
         lines.append(f"Selected model: {cfg.provider}. Its key {env} is " + where + ".")
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
         if account is None:
             lines.append(f"Skywan.app uses {app_provider}, which needs no key.")
-        elif app_key_saved:
-            lines.append(f"Skywan.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
-                         "only to the brain the app starts. A brain you start here reads this terminal instead.")
-        elif app_key_saved is False:
-            lines.append(f"Skywan.app uses {app_provider}, but no {account} is saved in the app yet. "
-                         "Paste it in Skywan > Settings > Models.")
         else:
-            lines.append(f"Skywan.app uses {app_provider}; could not check the Keychain for {account}.")
+            lines.append(f"Skywan.app uses {app_provider}: paste its key ({account}) in Skywan > Settings > Models. "
+                         "It goes only to the brain the app starts; a brain you start here reads this terminal instead.")
     return lines
 PERM_PANES = {
     "Screen Recording": ("Privacy_ScreenCapture", "Screen & System Audio Recording",
@@ -989,8 +975,8 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = ("from Skywan.app (Keychain)" if src in supplied
-                 else "from the Keychain (`skywan keys`)" if src and "(Keychain)" in src else "from this environment")
+        where = ("from Skywan.app (Settings > Models)" if src in supplied
+                 else "from `skywan keys`" if src and "(saved)" in src else "from this environment")
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     return notes
 

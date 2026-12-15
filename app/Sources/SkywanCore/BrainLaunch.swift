@@ -8,7 +8,7 @@ public enum BrainLaunch {
     public struct Provider: Equatable, Sendable {
         public let name: String  // shown in the UI and stored in UserDefaults
         public let vendor: String  // brain spec prefix
-        public let keyAccount: String?  // Keychain account = env var name
+        public let keyAccount: String?  // saved under this env var name
         public let defaultModel: String
         public let keyHint: String  // where to get a key, plain words
         /// Replays a fixed script without looking at the screen: dry run only.

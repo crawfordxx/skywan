@@ -1,9 +1,8 @@
 """Shared test isolation.
 
-Saved keys live in the user's login Keychain (service ai.skywan.app). Tests must
-never read or write it: every test runs with the Keychain disabled and the file
-store pointed at a fresh temporary directory. A test that needs to exercise the
-Keychain code path monkeypatches `skywan.keys._macos_keychain` itself.
+Keys saved with `skywan keys set` live in ~/.skywan/keys.json. Tests must never
+touch the real one: every test runs with the store pointed at a fresh temporary
+directory. The CLI never uses the Keychain at all.
 """
 from __future__ import annotations
 
@@ -13,9 +12,8 @@ from skywan import keys
 
 
 @pytest.fixture(autouse=True)
-def _no_real_keychain(tmp_path, monkeypatch):
-    monkeypatch.setattr(keys, "_macos_keychain", lambda: False)
-    monkeypatch.setattr(keys, "_fallback_path", None)
+def _private_key_store(tmp_path, monkeypatch):
+    monkeypatch.setattr(keys, "_path", None)
     monkeypatch.setattr(keys, "_cache", {})
     monkeypatch.setenv("SKYWAN_DATA_DIR", str(tmp_path / "data"))
     yield

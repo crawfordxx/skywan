@@ -436,6 +436,12 @@ final class AppState: ObservableObject {
         s.events.commandDone = { [weak self] c, out in self?.commandDone(c, out) }
         s.events.clock = { [weak self] c in self?.clock(c) }
         s.events.log = { NSLog("Skywan: %@", $0) }
+        s.events.error = { [weak self] e in
+            // Why a task stopped, on screen ("no frames captured", "Task failed: ...").
+            guard let self else { return }
+            self.brainNote = e.message
+            self.replyStreaming("⚠️ " + e.message, final: true)
+        }
         status = .connecting
         session = s
         s.start()

@@ -1,4 +1,4 @@
-"""`skywan keys` — bring your own API key for the CLI (stored in the Keychain).
+"""`skywan keys` — bring your own API key for the CLI (a private file, never the Keychain).
 
     skywan keys set glm            # prompts for the key (never echoed), saves GLM_API_KEY
     skywan keys set glm --value K  # non-interactive (scripts, CI)
@@ -13,7 +13,7 @@ import getpass
 import sys
 
 from ..config import DEFAULT_KEY_ENVS, Config
-from ..keys import list_saved, remove_key, save_key
+from ..keys import list_saved, remove_key, save_key, store_path
 
 
 def _env_for(vendor: str) -> str:
@@ -27,7 +27,7 @@ def _env_for(vendor: str) -> str:
 def cmd_keys(args: argparse.Namespace) -> int:
     if args.action == "list":
         names = list_saved()
-        print("Saved keys (Keychain, service ai.skywan.app):" if names else "No keys saved yet.")
+        print(f"Saved keys ({store_path()}):" if names else "No keys saved yet.")
         for name in names:
             print(f"  {name}")
         return 0
@@ -51,7 +51,7 @@ def cmd_keys(args: argparse.Namespace) -> int:
 
 
 def register(subparsers, common) -> None:
-    p = subparsers.add_parser("keys", help="save your own API keys in the Keychain for the CLI")
+    p = subparsers.add_parser("keys", help="save your own API keys for the CLI in ~/.skywan/keys.json (no Keychain)")
     p.add_argument("action", choices=["set", "list", "remove"])
     p.add_argument("vendor", nargs="?", help="vendor: " + ", ".join(sorted(DEFAULT_KEY_ENVS)))
     p.add_argument("--value", help="the key (otherwise you are prompted; input hidden)")

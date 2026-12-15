@@ -129,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             case "close": composer.hide(); popover.performClose(nil)
             case "popover", "dialog": togglePopover()
             case "stop": state.stop()
+            case "permissions", "allow":
+                // Ask for Screen Recording (the system prompt) and open the pane.
+                PermissionsModel.open("Privacy_ScreenCapture")
             case "ask":
                 let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
                 let text = comps?.queryItems?.first { $0.name == "text" }?.value ?? ""

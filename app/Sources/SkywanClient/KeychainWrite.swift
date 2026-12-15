@@ -9,46 +9,52 @@ public enum KeychainWrite {
     }
 }
 
-/// API keys live in the login Keychain as generic passwords (service
-/// `ai.skywan.app`, account = the env var name). They are never read back
-/// into the UI, only "Saved in Keychain", and never written to files.
-/// `SKYWAN_KEYCHAIN_SERVICE` points tests at a throwaway service.
+/// Where API keys pasted in Skywan live: a private file in the app's support
+/// folder (`~/.skywan/keys-<service>.json`, mode 0600), not the Keychain. The
+/// Keychain asks for permission whenever another tool (a CLI, an older build)
+/// made the item, and that prompt got in the way; a file the app owns never
+/// does. Keys are only read to hand them to the brain the app starts, never
+/// shown in the UI. `SKYWAN_KEYCHAIN_SERVICE` names a separate file for tests.
 public enum KeychainStore {
     public static var service = ProcessInfo.processInfo.environment["SKYWAN_KEYCHAIN_SERVICE"] ?? "ai.skywan.app"
+    private static let lock = NSLock()
+
+    private static var file: URL {
+        let base = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".skywan")
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        return base.appendingPathComponent("keys-\(service).json")
+    }
+
+    private static func load() -> [String: String] {
+        guard let data = try? Data(contentsOf: file), let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return dict
+    }
+
+    private static func store(_ dict: [String: String]) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let data = try? JSONEncoder().encode(dict) else { return false }
+        do {
+            try data.write(to: file, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            return true
+        } catch { return false }
+    }
 
     @discardableResult
     public static func save(_ value: String, account: String) -> Bool {
-        let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                    kSecAttrService as String: service, kSecAttrAccount as String: account]
-        let attributes: [String: Any] = [kSecValueData as String: Data(value.utf8),
-                                         kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked]
-        return KeychainWrite.save(
-            update: { SecItemUpdate(query as CFDictionary, attributes as CFDictionary) },
-            insert: { SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil) }
-        )
+        var d = load(); d[account] = value; return store(d)
     }
 
     /// Only for handing the key to the brain process the app starts; never shown in the UI.
     public static func read(account: String) -> String? {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecReturnData as String: true,
-                                kSecMatchLimit as String: kSecMatchLimitOne]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        let v = load()[account]; return (v?.isEmpty == false) ? v : nil
     }
 
-    public static func has(account: String) -> Bool {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account, kSecReturnAttributes as String: true]
-        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
-    }
+    public static func has(account: String) -> Bool { load()[account]?.isEmpty == false }
 
     @discardableResult
     public static func delete(account: String) -> Bool {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
-                                kSecAttrAccount as String: account]
-        return SecItemDelete(q as CFDictionary) == errSecSuccess
+        var d = load(); let had = d.removeValue(forKey: account) != nil; return store(d) && had
     }
 
     /// The keys for `accounts` that are saved, as env var name -> value.

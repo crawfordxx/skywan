@@ -920,6 +920,10 @@ class Brain:
                 n, stopped = await turn_task
             except Exception as exc:
                 result.status, result.error = "error", f"{type(exc).__name__}: {str(exc)[:300]}"
+                # The brain log keeps the traceback; the client only sees the short form.
+                import traceback
+                print(f"turn failed: {result.error}", file=sys.stderr, flush=True)
+                traceback.print_exc(limit=4)
                 break
             result.commands += n
             if stopped and self.killswitch.stopped:
