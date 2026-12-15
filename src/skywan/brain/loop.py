@@ -126,8 +126,12 @@ class Brain:
         pointer=None,
         elements=None,
         memory=None,
+        on_reply: Callable[[str], None] | None = None,
     ):
         self.provider = provider
+        # Streaming reply preview: called with the partial `say`/`done` line as
+        # the model writes it (the client types it on screen as it arrives).
+        self.on_reply = on_reply
         # Permanent memory (skywan.memory.Memory); None = off. `remember`/`forget`
         # lines write it, and its facts are shown to the planner every turn.
         self.memory = memory
@@ -624,6 +628,8 @@ class Brain:
             async for chunk in stream:
                 now = self.clock.now()
                 text_parts.append(chunk)
+                if self.on_reply is not None and parser.buffer.startswith(("say ", "say\"", "done ", "done\"")):
+                    self.on_reply(parser.buffer)
                 if self.killswitch.stopped or self.interrupted.is_set():
                     stopped = True
                     break

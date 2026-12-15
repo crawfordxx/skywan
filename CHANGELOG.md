@@ -64,3 +64,11 @@ Skydive parity, phase 3.
 - Menu-bar item is icon-only while connected (a crowded menu bar pushed the wide "Screen → company" text off screen); the sentence stays in the tooltip and accessibility label, and Settings → General can bring the text back.
 - ⌘Q with the top bar focused closes the bar instead of quitting Skywan.
 - Signed locally with a self-signed "Skywan Local" code-signing identity so Screen Recording / Accessibility grants survive rebuilds (`SKYWAN_SIGN_ID="Skywan Local" scripts/bundle.sh`).
+
+## 0.6.0 — 2026-12-15
+
+- Replies typed on the screen, as Skydive does: a topmost, transparent, click-through glass card under the top bar shows the request, the reply typed character by character while the model writes it, and a receipt of the actions (one ✓ line each) that lingers `replyLinger` seconds (default 25) and fades. The text is drawn, never an editable field, so it cannot be selected or copied. The brain streams the partial `say`/`done` line as `computer.label.updated.detail` (throttled to 10 Hz); the finished `say` replaces the preview.
+- Top bar is resident: shown at launch, folded back into the menu-bar icon with × (or Esc), brought back by clicking the icon; follows the pointer across displays; ⌃Space tap opens it; a list button opens the tasks/settings panel; ⌘Q with the bar focused closes the bar only.
+- No more permission prompt loops: the microphone is never started without its permission, and a ⌃Space tap no longer touches the microphone at all (the engine starts only after the keys are held 0.25 s).
+- Task ids restart with every brain, so a new task could update an old finished record from history (its hours-old `ended` hid the reply at once); a task that becomes active again is now a fresh record.
+- Status-bar item is icon-only while connected; the "Screen → company" sentence is optional (Settings) and always in the tooltip.

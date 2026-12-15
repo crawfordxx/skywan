@@ -81,6 +81,8 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Teach by recording `skywan teach record / replay` (Skydive movie instructions) | ✅ 0.5 | screen + mic + typed steps; replay hands the key frames and steps to the model; tested with GLM |
 | Multi-display composite view `--displays composite` (large view + thumbnails, click to peek) | ✅ 0.5 | verified on 3 displays; GLM counted them and described the thumbnails |
 | A stale "active task" no longer steers the next run | ✅ 0.5 | old active tasks are marked stopped when a new run starts (seen live) |
+| **Replies typed on the screen**: a topmost transparent glass card, streamed and typed character by character, click-through (the windows underneath stay usable), text not selectable; followed by a receipt of the actions that lingers N seconds | ✅ 0.6 | the brain streams the `say` line being written as `computer.label.updated.detail`; a nonactivating panel with `ignoresMouseEvents`; Settings toggles and linger time |
+| Resident top bar: × folds it into the menu-bar icon, a click brings it back, follows the pointer across displays, ⌃Space tap opens it | ✅ 0.6 | Settings → General |
 | Realtime voice + video-grade screen stream (WebRTC) | 🔜 0.4 | OpenAI Realtime / Gemini Live / your own endpoint |
 | Remote control of another Mac | 🔜 0.5 | pairing code + fragmented stream |
 

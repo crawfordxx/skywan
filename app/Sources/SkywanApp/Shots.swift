@@ -28,7 +28,7 @@ enum Shots {
             w.backgroundColor = .clear
             w.contentView = host
         case "composer":
-            let host = NSHostingView(rootView: ComposerBar(state: state, close: {}))
+            let host = NSHostingView(rootView: ComposerBar(state: state, close: {}, openPanel: {}))
             w = ComposerPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
             w.isOpaque = false

@@ -424,6 +424,7 @@ class Session:
             elements=self.elements if self.target_app and not self.local else None,
             telemetry=self.telemetry,
             memory=self.memory,
+            on_reply=self._reply_partial if model is None else None,
             config=BrainConfig(
                 dry_run=self.mode == "dry-run",
                 max_turns=cfg.max_turns,
@@ -477,6 +478,16 @@ class Session:
         self.current = t.id
         self.job = asyncio.create_task(self.plan(b, t))
         return self.describe(t)
+
+    async def _reply_partial(self, text: str) -> None:
+        """The reply as it is written: sent as the label's `detail`, at most
+        every 100 ms, so the client can type it on screen while the model writes."""
+        import time as _time
+        now = _time.monotonic()
+        if getattr(self, "_reply_last", 0.0) and now - self._reply_last < 0.1:
+            return
+        self._reply_last = now
+        await self.emit("computer.label.updated", label=self.status, detail=text[:400])
 
     async def fresh(self):
         if self.fresh_after is not None:

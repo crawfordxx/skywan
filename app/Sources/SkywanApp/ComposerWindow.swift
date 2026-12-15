@@ -12,6 +12,11 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
     private(set) var window: ComposerPanel?
     private var followTimer: Timer?
     private var lastDisplay: CGDirectDisplayID = 0
+    private var sizeObserver: Any?
+    /// Opens the popover (tasks, history, settings) from the bar's list button.
+    var onOpenPanel: (() -> Void)?
+    /// The bar moved (another display, resized): the reply overlay follows.
+    var onMove: ((NSRect) -> Void)?
 
     init(state: AppState) {
         self.state = state
@@ -29,13 +34,27 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
         lastDisplay = 0
         position(w)
         w.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: false)
+        state.composerVisible = true
         startFollowing()
     }
 
+    /// Shown without taking the keyboard (at launch, or when another app is frontmost).
+    func show(passive: Bool) {
+        let w = window ?? makeWindow()
+        window = w
+        w.hidesOnDeactivate = !state.composerStays
+        lastDisplay = 0
+        position(w)
+        w.orderFrontRegardless()
+        state.composerVisible = true
+        startFollowing()
+    }
+
+    /// × or Esc: the bar folds back into the menu-bar icon.
     func hide() {
         stopFollowing()
         window?.orderOut(nil)
+        state.composerVisible = false
     }
 
     /// The bar follows the pointer: moving to another display moves the bar
@@ -85,11 +104,30 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         w.delegate = self
         w.becomesKeyOnlyIfNeeded = false
-        let host = NSHostingView(rootView: ComposerBar(state: state, close: { [weak self] in self?.hide() }))
+        let host = NSHostingView(rootView: ComposerBar(
+            state: state,
+            close: { [weak self] in self?.hide() },
+            openPanel: { [weak self] in self?.onOpenPanel?() }
+        ))
+        host.sizingOptions = [.intrinsicContentSize]
         host.frame = NSRect(origin: .zero, size: NSSize(width: ComposerBar.width, height: ComposerBar.height))
         w.contentView = host
+        // Grow with the reply panel; the top edge stays where it is.
+        sizeObserver = state.$tasks.combineLatest(state.$label, state.$status).sink { [weak self] _, _, _ in
+            DispatchQueue.main.async { [weak self] in self?.resize() }
+        }
         return w
     }
+
+    private func resize() {
+        guard let w = window, let host = w.contentView, w.isVisible || !state.composerVisible else { return }
+        let size = host.fittingSize
+        guard size.height > 0, abs(size.height - w.frame.height) > 0.5 else { return }
+        w.setContentSize(size)
+        position(w)
+    }
+
+    private func reportMove() { if let w = window { onMove?(w.frame) } }
 
     /// Centred at the top of the display under the pointer (else the main
     /// display), `composerTopOffset` points below its visible top edge.
@@ -101,6 +139,7 @@ final class ComposerWindow: NSObject, NSWindowDelegate {
         let offset = CGFloat(state.composerTopOffset)
         let size = NSSize(width: ComposerBar.width, height: ComposerBar.height)
         w.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.maxY - size.height - offset))
+        reportMove()
     }
 }
 
@@ -116,6 +155,7 @@ struct ComposerBar: View {
     static let height: CGFloat = 96
     @ObservedObject var state: AppState
     var close: () -> Void = {}
+    var openPanel: () -> Void = {}
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -134,6 +174,23 @@ struct ComposerBar: View {
                 } else {
                     sendButton
                 }
+                // Tasks, history and settings live in the panel behind this button.
+                Button { openPanel() } label: {
+                    Image(systemName: "list.bullet").font(.system(size: 12, weight: .semibold)).foregroundStyle(P.ink2)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .help("Tasks, history and settings")
+                .accessibilityLabel("Open the Skywan panel")
+                // × folds the bar back into the menu-bar icon.
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(P.ink2)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Close (folds back into the menu bar; click the icon to bring it back)")
+                .accessibilityLabel("Close the bar")
             }
             .padding(.horizontal, 12)
             .frame(height: 48)
@@ -150,6 +207,7 @@ struct ComposerBar: View {
             .frame(height: 44)
         }
         .frame(width: Self.width, height: Self.height)
+        .frame(width: Self.width)
         .glassPlatter(material: .hudWindow)
         .onAppear { DispatchQueue.main.async { focused = true } }
         // ⌘Q with the bar focused closes the bar (as a text field user expects),

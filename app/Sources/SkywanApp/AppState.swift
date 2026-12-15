@@ -67,6 +67,23 @@ final class AppState: ObservableObject {
     /// Keep the top bar on screen until Esc or `skywan://close` (default: it
     /// also goes away when another app is clicked, like Spotlight).
     @Published var composerStays: Bool { didSet { defaults.set(composerStays, forKey: "composerStays") } }
+    /// Replies typed on the screen, over everything, click-through (a receipt of
+    /// the actions stays `replyLinger` seconds after the task ends).
+    @Published var replyOverlay: Bool { didSet { defaults.set(replyOverlay, forKey: "replyOverlay") } }
+    @Published var replyLinger: Double { didSet { defaults.set(replyLinger, forKey: "replyLinger") } }
+    /// The reply as it streams from the brain (the partial `say` line)…
+    @Published var rawReply = ""
+    /// …and as it is typed out on screen, character by character.
+    @Published var displayReply = ""
+    @Published var replyTyping = false
+    @Published var replyFading = false
+    /// The top bar's frame (AppKit coordinates), so the reply sits under it.
+    var composerFrame: NSRect?
+    var replyTimer: Timer?
+    var replyLingerWork: DispatchWorkItem?
+    /// The top bar is a resident part of Skywan: shown at launch, hidden with its
+    /// × (or Esc) and brought back from the menu-bar icon. Remembered across launches.
+    @Published var composerVisible: Bool { didSet { defaults.set(composerVisible, forKey: "composerVisible") } }
     /// Show "Screen → <company>" next to the menu-bar icon while connected
     /// (off: icon only, with the sentence as tooltip and accessibility label).
     @Published var menuBarText: Bool { didSet { defaults.set(menuBarText, forKey: "menuBarText") } }
@@ -167,7 +184,10 @@ final class AppState: ObservableObject {
         followCursor = d.object(forKey: "followCursor") as? Bool ?? true
         composerTap = d.object(forKey: "composerTap") as? Bool ?? true
         composerTopOffset = d.object(forKey: "composerTopOffset") as? Double ?? 12
-        composerStays = d.object(forKey: "composerStays") as? Bool ?? false
+        composerStays = d.object(forKey: "composerStays") as? Bool ?? true
+        composerVisible = d.object(forKey: "composerVisible") as? Bool ?? true
+        replyOverlay = d.object(forKey: "replyOverlay") as? Bool ?? true
+        replyLinger = d.object(forKey: "replyLinger") as? Double ?? 25
         menuBarText = d.object(forKey: "menuBarText") as? Bool ?? false
         blossomDockTile = d.object(forKey: BlossomDockTile.settingKey) as? Bool ?? (NSApp?.activationPolicy() == .regular)
         speed = d.object(forKey: "speed") as? Double ?? 0.5
@@ -407,7 +427,11 @@ final class AppState: ObservableObject {
             if !l.on && self.live { self.endLive(notify: false) }
         }
         s.events.say = { [weak self] text in self?.demoSaid = text }
-        s.events.label = { [weak self] l in self?.label = BuddyState(label: l.label) }
+        s.events.label = { [weak self] l in
+            guard let self else { return }
+            self.label = BuddyState(label: l.label)
+            if let detail = l.detail, !detail.isEmpty { self.replyStreaming(detail) }  // the reply as it is written
+        }
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
         s.events.commandDone = { [weak self] c, out in self?.commandDone(c, out) }
         s.events.clock = { [weak self] c in self?.clock(c) }
@@ -531,6 +555,12 @@ final class AppState: ObservableObject {
         session?.stopSpeaking()  // the talk shortcut silences Skywan at once
         guard !listening, !live else { return }
         guard disclosureAccepted else { needsDisclosure = true; showDisclosure(); return }
+        // Never start the audio engine without the microphone permission: every
+        // start asks TCC again, which showed the system prompt on each ⌃Space.
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            brainNote = "Allow the microphone in System Settings > Privacy & Security to talk to Skywan."
+            return
+        }
         if session == nil || status != .connected { connect() }
         session?.resumeInput()
         mic.onLevel = { [weak self] lv in DispatchQueue.main.async { self?.overlay.model.setMicLevel(lv) } }
@@ -556,10 +586,90 @@ final class AppState: ObservableObject {
         overlay.model.set(state: .thinking)
     }
 
+    // MARK: - Reply on screen
+
+    /// The brain streams the reply as the model writes it; type it out on screen.
+    func replyStreaming(_ text: String, final: Bool = false) {
+        replyLingerWork?.cancel()
+        replyFading = false
+        if final {
+            rawReply = text
+        } else if text.count >= rawReply.count || !rawReply.isEmpty {
+            rawReply = text
+        }
+        if replyTimer == nil {
+            let t = Timer(timeInterval: 1 / 40, repeats: true) { [weak self] _ in self?.replyTick() }
+            RunLoop.main.add(t, forMode: .common)
+            replyTimer = t
+        }
+        replyTyping = true
+    }
+
+    private func replyTick() {
+        let target = rawReply
+        if displayReply.count < target.count {
+            let step = 1 + (target.count - displayReply.count) / 24  // catch up when far behind
+            displayReply = String(target.prefix(displayReply.count + step))
+        } else {
+            displayReply = target
+            replyTyping = false
+            replyTimer?.invalidate()
+            replyTimer = nil
+            scheduleReplyLinger()
+        }
+    }
+
+    /// Keep the finished reply and its receipt for a while, then fade and clear.
+    private func scheduleReplyLinger() {
+        guard current == nil else { return }
+        replyLingerWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.replyFading = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                self.rawReply = ""
+                self.displayReply = ""
+                self.replyFading = false
+            }
+        }
+        replyLingerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + replyLinger, execute: work)
+    }
+
+    /// The request being answered (the active or most recent task).
+    var receiptTitle: String? {
+        if let t = current { return t.title }
+        return tasks.filter { $0.ended != nil }.max { $0.started < $1.started }?.title
+    }
+
+    /// The actions as a receipt: everything except the reply lines themselves.
+    var receiptLines: [ReceiptLine] {
+        guard let t = current ?? tasks.filter({ $0.ended != nil }).max(by: { $0.started < $1.started }) else { return [] }
+        return t.steps.filter { !$0.line.hasPrefix("say") }.suffix(8).map {
+            ReceiptLine(id: $0.id, text: $0.text + ($0.status == .failed ? " — failed" : ""), done: $0.status == .done)
+        }
+    }
+
+    /// Something to show: a reply being typed or shown, actions, or a running task.
+    var contentWorthShowing: Bool {
+        !displayReply.isEmpty || !rawReply.isEmpty || !receiptLines.isEmpty || current != nil
+    }
+
     // MARK: - Task bookkeeping
 
     func taskUpdated(_ t: TaskUpdated) {
         if let i = tasks.firstIndex(where: { $0.id == t.task_id }) {
+            // Task ids restart at 1 with every brain, so a new task can carry the
+            // id of a finished one from history: treat it as a new record instead
+            // of updating the old one (which kept an hours-old `ended`).
+            let reopened = (t.state == "active" || t.state == "queued") && (tasks[i].state == "done" || tasks[i].state == "stopped")
+            if reopened || (tasks.firstIndex(where: { $0.state == "active" }) == nil && t.state == "active" && tasks[i].state != "active") {
+                tasks[i] = TaskRecord(id: t.task_id, title: t.title, state: t.state, started: Date(), mode: effectiveMode.rawValue, notes: t.notes ?? [])
+                HistoryStore.save(tasks)
+                rawReply = ""
+                displayReply = ""
+                return
+            }
             tasks[i].state = t.state
             tasks[i].title = t.title
             if let n = t.notes { tasks[i].notes = n }
@@ -572,6 +682,11 @@ final class AppState: ObservableObject {
     }
 
     func commandDone(_ c: WireCommand, _ out: ExecOutcome) {
+        if c.line.hasPrefix("say ") {
+            // The final said text replaces the streamed preview (same words, complete).
+            let text = c.line.dropFirst(4).trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"“”"))
+            replyStreaming(String(text), final: true)
+        }
         guard let i = tasks.firstIndex(where: { $0.state == "active" }) else { return }
         var s = Step(id: c.cmd_id, line: c.line, text: Step.words(for: c.line), status: out.ok ? .done : .failed, ok: out.ok, via: out.via)
         if let w = confirmStarted.removeValue(forKey: c.cmd_id) { s.waitedMs = Date().timeIntervalSince(w) * 1000 }

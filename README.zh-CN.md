@@ -86,6 +86,8 @@ skywan run --live    --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --t
 | 录屏教学 `skywan teach record / replay`（Skydive movie instructions） | ✅ 0.5 | 录屏 + 麦克风 + 边做边打字；回放把关键帧和步骤交给模型重做；GLM 实测 |
 | 多屏合成视图 `--displays composite`（大视图 + 其他显示器缩略图，点缩略图 peek） | ✅ 0.5 | 三屏实测，GLM 正确数出 3 个显示器并描述缩略图 |
 | 上一轮残留的"活动任务"不再把模型带偏 | ✅ 0.5 | 启动新任务时把旧活动任务标为 stopped（实测踩坑） |
+| **回复直接打在屏幕上**：顶层透明玻璃卡片，边流式边逐字打出，鼠标穿透（点得到下层窗口），文字不可选中复制；下面跟一张"执行回执"（每个动作一行 ✓），任务结束后停留 N 秒淡出 | ✅ 0.6 | brain 把模型正在写的 `say` 行以 `computer.label.updated.detail` 流给 App；`ignoresMouseEvents` 的 nonactivating 面板；设置可开关与调停留时长 |
+| 常驻顶部输入框：× 收回菜单栏、点菜单栏图标再展开、跟随鼠标跨屏、⌃Space 轻点打开 | ✅ 0.6 | 见 Settings → General |
 | 实时语音 + 视频级屏幕流（WebRTC） | 🔜 0.4 | 对接 OpenAI Realtime / Gemini Live / 自建端点 |
 | 远程控制另一台 Mac | 🔜 0.5 | 配对码 + 分片流 |
 

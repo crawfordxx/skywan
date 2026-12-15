@@ -19,7 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var windows: [String: NSWindow] = [:]
     var hotkey: Hotkey?
     var hotkeyDownAt: TimeInterval = 0
+    var hotkeyTalkWorkItem: DispatchWorkItem?
     lazy var composer = ComposerWindow(state: state)
+    lazy var replyOverlay = ReplyOverlay(state: state)
     var labelObserver: Any?
     var indicatorObserver: Any?
     var listeningObserver: Any?
@@ -53,9 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = StatusIcon.image(running: false)
         item.button?.target = self
-        item.button?.action = #selector(togglePopover)
+        item.button?.action = #selector(toggleComposer)
         item.button?.setAccessibilityLabel("Skywan")
-        item.button?.toolTip = "Skywan: hold \(Skywan.talkShortcut) to talk"
+        item.button?.toolTip = "Skywan: show or hide the bar. Hold \(Skywan.talkShortcut) to talk"
         statusItem = item
 
         popover.behavior = .transient
@@ -87,16 +89,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                         down: { [weak self] in
                             guard let self else { return }
                             self.hotkeyDownAt = Date().timeIntervalSinceReferenceDate
-                            self.state.startListening()
+                            // A tap opens the bar and must not touch the microphone: the
+                            // engine starts only once the keys have been held for a moment.
+                            self.hotkeyTalkWorkItem?.cancel()
+                            let work = DispatchWorkItem { [weak self] in self?.state.startListening() }
+                            self.hotkeyTalkWorkItem = work
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
                         },
                         up: { [weak self] in
                             guard let self else { return }
+                            self.hotkeyTalkWorkItem?.cancel()
+                            self.hotkeyTalkWorkItem = nil
                             self.state.stopListening()
                             if self.state.composerTap, Date().timeIntervalSinceReferenceDate - self.hotkeyDownAt < 0.3 {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.composer.show() }
                             }
                         })
-        if !state.onboarded { show("onboarding") } else { state.connect() }
+        composer.onOpenPanel = { [weak self] in self?.showPopover() }
+        composer.onMove = { [weak self] frame in
+            self?.state.composerFrame = frame
+            self?.replyOverlay.refresh()
+        }
+        _ = replyOverlay  // starts observing tasks and streamed replies
+        if !state.onboarded { show("onboarding") } else {
+            state.connect()
+            // The bar is a resident part of Skywan: it is there from launch unless it was closed.
+            if state.composerVisible { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.composer.show(passive: true) } }
+        }
     }
 
     /// Deep links, for hosts and scripts: skywan://composer opens the top-of-screen
@@ -143,26 +162,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 b.title = ""
             }
             b.image = StatusIcon.image(running: true)  // the dot: frames are leaving this Mac
-            b.toolTip = "\(state.sendingText). Hold \(Skywan.talkShortcut) to talk."
+            b.toolTip = "\(state.sendingText). Click to show or hide the bar. Hold \(Skywan.talkShortcut) to talk."
             b.setAccessibilityLabel("Skywan\(word). \(state.sendingText)")
         } else {
             item.length = NSStatusItem.squareLength
             b.title = ""
             b.imagePosition = .imageOnly
-            b.toolTip = "Skywan: hold \(Skywan.talkShortcut) to talk. Not sending anything."
+            b.toolTip = "Skywan: click to show or hide the bar. Hold \(Skywan.talkShortcut) to talk. Not sending anything."
             b.setAccessibilityLabel("Skywan\(word)")
         }
     }
 
-    /// Clicking the menu-bar icon toggles the dialog: open when closed, closed when open.
+    /// Clicking the menu-bar icon toggles the resident bar: closed (×) folds it
+    /// back here, a click brings it out again.
+    @objc func toggleComposer() {
+        if composer.isVisible { composer.hide() } else { composer.show() }
+    }
+
+    /// The popover with tasks, history and settings (also `skywan://popover`).
     @objc func togglePopover() {
         guard let b = statusItem?.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            composer.hide()
-            popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
-        }
+        if popover.isShown { popover.performClose(nil) } else { showPopover() }
+    }
+
+    private func showPopover() {
+        guard let b = statusItem?.button else { return }
+        if popover.isShown { return }
+        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
     }
 
     func show(_ name: String) {

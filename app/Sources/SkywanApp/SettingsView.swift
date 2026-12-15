@@ -86,10 +86,18 @@ struct SettingsView: View {
                             .font(T.callout).foregroundStyle(P.ink2)
                     }
                 }
+                Toggle("Type replies out on screen (over everything, click-through)", isOn: $state.replyOverlay)
+                    .help("The reply is written on the screen above your windows as the model speaks; clicks pass through to what is underneath, and the text cannot be selected. A receipt of the actions stays a while after the task.")
+                HStack {
+                    Text("Keep the receipt after the task")
+                    Spacer()
+                    Slider(value: $state.replyLinger, in: 5...120, step: 5).frame(width: 150)
+                    Text("\(Int(state.replyLinger)) s").font(T.caption).foregroundStyle(P.ink3).frame(width: 44, alignment: .trailing)
+                }
                 Toggle("Show \"Screen → company\" text in the menu bar", isOn: $state.menuBarText)
                     .help("On a crowded menu bar the text can push the icon out of sight; the sentence is always in the icon's tooltip.")
-                Toggle("Keep the bar on screen until I close it (Esc)", isOn: $state.composerStays)
-                    .help("Off: the bar also goes away when you click another app. On: it stays on top and follows the pointer across displays.")
+                Toggle("Keep the bar on top when I click another app", isOn: $state.composerStays)
+                    .help("On: the bar stays on screen across apps and follows the pointer between displays; close it with × or Esc and bring it back from the menu-bar icon. Off: it also folds away when you click another app.")
                 HStack {
                     Text("Bar distance below the menu bar")
                     Spacer()
