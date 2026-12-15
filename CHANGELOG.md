@@ -43,3 +43,13 @@ Skydive parity, phase 2 — everything below was exercised live (GLM 5.4 via the
 - Planner prompt: `selection paste` semantics spelled out; `打开 Safari 浏览器` strips the app suffix.
 - Release workflow: a `v*` tag builds Skywan.app on a macOS runner and attaches it (plus FixtureApp and skywan-client) with SHA256SUMS; optional Developer ID signing and notarization via secrets.
 - Tests: 199 Swift tests, ~740 Python tests.
+
+## 0.5.0 — 2026-12-15
+
+Skydive parity, phase 3.
+
+- Teach by recording (Skydive's movie instructions): `skywan teach record` captures the screen (change-gated, ≤ 60 frames), optionally the microphone (transcribed with local Whisper) and instructions typed while recording; `skywan teach replay DIR --run` builds the task text from the typed and spoken steps and attaches the key frames to the planner's first turn; `teach list|show`. Tested with GLM 5.4: a 6 s recording of "打开 Safari / 按 cmd+t" replayed as `open "Safari"`, `press cmd+t`, `done` (dry-run, step_done p=0.95); a narrated recording transcribed through the microphone.
+- Multi-display composite view: `--displays composite` (config `displays`) shows the display under the cursor large with grayscale thumbnails of the other displays along the bottom; a click inside a thumbnail is consumed as a peek (no input posted), the large view switches for 10 s or until the mouse changes display, and the planner is told about the view. Verified on 3 displays with GLM 5.4. Python/CLI path; the Swift app client mirrors it in issue #1.
+- A task left active by an earlier run is marked `stopped` when a new run starts (TaskStore schema gains the status, with a one-time migration of old databases); it no longer appears in the planner's task list. Seen live: GLM answered the stale task instead of the new one.
+- CI: deterministic Blossom tile test (no live clock in tests), the companion second-client test tolerates ECONNRESET on Linux, the test-token gitleaks finding is ignored via `.gitleaksignore`.
+- Tests: 199 Swift, ~770 Python.

@@ -31,7 +31,7 @@ from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
-from .prompt import build_context, system_prompt
+from .prompt import build_context, system_prompt, view_note
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
 
@@ -533,6 +533,7 @@ class Brain:
             elements=table.lines(self.space) if table else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
+            multi_display_note=view_note(frame),
         )
         self.feedback = []
         images = list(frames) + self.extra_images
@@ -842,7 +843,13 @@ class Brain:
         self._task_mutated = False  # any mutating command since the task started
         self._task_showed = False  # ink or point lines drawn on the overlay (invisible to the app frame)
         start = self.clock.now()
-        if self.tasks.active() is None:
+        active = self.tasks.active()
+        if active is None:
+            self.tasks.add(task, activate=True)
+        elif active.title != task:
+            # A task left active by an earlier run (crash, Ctrl+C) must not steer this
+            # one: the planner sees the task list, and answered the stale task instead.
+            self.tasks.stop(active.id)
             self.tasks.add(task, activate=True)
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:

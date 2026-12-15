@@ -178,6 +178,7 @@ def build_context(
     elements: list[str] | None = None,
     elements_truncated: bool = False,
     guide: bool = False,
+    multi_display_note: str = "",
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -196,6 +197,8 @@ def build_context(
     if grid:
         screen += "; write every X Y on the 0-1000 grid"
     lines.append(screen)
+    if multi_display_note:
+        lines.append(multi_display_note)
     if cursor_px is not None:
         cx, cy = cursor_px
         if grid:
@@ -225,3 +228,20 @@ def build_context(
         )
     lines.append(f"Turn {turn} of {max_turns}. Reply with command lines only.")
     return "\n".join(lines)
+
+
+VIEW_NOTE = (
+    "Large view: display {display}{peeked}. Thumbnails at the bottom are the other displays (may be stale or gray); "
+    "click a thumbnail to peek, wait for a fresh picture before acting there."
+)
+
+
+def view_note(frame: Frame | None) -> str:
+    """The multi-display view sentence for a composite frame (once per turn);
+    "" for a single-display frame, so nothing is appended."""
+    meta = getattr(frame, "meta", None)
+    layout = meta.get("composite") if isinstance(meta, dict) else None
+    if not isinstance(layout, dict) or frame is None or frame.display is None:
+        return ""
+    peeked = " (peeked)" if "peeked" in (frame.label or "") else ""
+    return VIEW_NOTE.format(display=frame.display.display_id, peeked=peeked)

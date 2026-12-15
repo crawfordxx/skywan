@@ -128,6 +128,7 @@ class Config:
     heartbeat_s: float = 2.0  # keep a frame at least this often even if unchanged
     ring_size: int = 8
     display: int = 0  # 0 = display under the cursor, else CGDirectDisplayID index (1-based)
+    displays: str = "single"  # "single" (one display) | "composite" (large view + thumbnails of the other displays)
     exclude_bundle_ids: list[str] = field(default_factory=list)
 
     # brain

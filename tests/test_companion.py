@@ -5,6 +5,7 @@ short temp dir: macOS caps unix socket paths at 104 bytes, which pytest's
 tmp_path can exceed, so the directory falls back to /tmp when it is long.
 """
 import asyncio
+import secrets
 import json
 import os
 import signal
@@ -24,7 +25,7 @@ from skywan.config import DEFAULT_BASE_URLS, DEFAULT_KEY_ENVS, Config
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="unix sockets")
 
-TOKEN = "0123456789abcdef" * 2  # a 32-hex test token (not a secret)
+TOKEN = secrets.token_hex(32)  # a random 64-hex token per run (never a real secret)
 
 
 @pytest.fixture

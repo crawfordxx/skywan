@@ -496,6 +496,9 @@ async def _run_async(args, cfg: Config) -> int:
     try:
         display = pick_display(cfg.display)
         backend = make_backend(args.capture_backend, cfg.exclude_bundle_ids)
+        displays = getattr(args, "displays", None) or cfg.displays
+        if displays not in ("single", "composite"):
+            raise ValueError(f"displays must be single or composite, got {displays!r}")
     except Exception as exc:
         out(f"capture unavailable: {exc}")
         tele.close()
@@ -503,16 +506,28 @@ async def _run_async(args, cfg: Config) -> int:
     ring = FrameRing(cfg.ring_size)
     capturer = Capturer(
         backend, display, clock, ring, fps=cfg.fps, max_edge=cfg.max_edge, jpeg_quality=cfg.jpeg_quality,
-        gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+        gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s), displays=displays,
     )
     unit = "px" if sys.platform == "win32" else "pt"
     out(f"capture: {backend.name} display {display.display_id} {display.width_pt:.0f}x{display.height_pt:.0f} {unit} "
-        f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated")
+        f"@{display.scale:g}x, <= {cfg.max_edge} px, {cfg.fps:g} fps max, change-gated"
+        + (", composite: thumbnails of the other displays along the bottom (click one to peek)" if displays == "composite" else ""))
     capturer.start()
 
     killswitch = KillSwitch()
     exec_backend = make_input_backend(live)
     executor = Executor(exec_backend, clock, killswitch, live=live)
+
+    async def _on_peek(did: int) -> None:
+        t = clock.now()
+        capturer.peek(did)
+        out(f"peek: large view -> display {did} (10 s or until the mouse moves to another display)")
+        # The dispatcher waits for the switched view (the next capture ticks),
+        # so the next planner turn works from the fresh picture.
+        await ring.wait_change_after(t, 2.0)
+
+    executor.on_peek = _on_peek
+
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live,
                       confirmations=cfg.confirmations and not getattr(args, "no_confirm", False))
@@ -882,6 +897,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-confirm", action="store_true",
                    help="never ask before sending, deleting, paying or entering credentials")
     r.add_argument("--quiet", action="store_true", help="hide mapped OS events")
+    r.add_argument("--displays", choices=["single", "composite"],
+                   help="single: one display (default); composite: the display under the cursor large, with "
+                        "thumbnails of the other displays along the bottom (click one to peek)")
     r.set_defaults(func=cmd_run)
 
     d = sub.add_parser("doctor", help="check permissions, keys and providers")

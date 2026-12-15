@@ -78,6 +78,9 @@ In the app: Settings → Models → **GLM (智谱)**, paste the key (stored in t
 | Remote control of another Mac: `skywan remote pair` + `serve --pair` + token | ✅ 0.4 | 10-minute pair code, Bearer or `?token=`, 401 otherwise; SSH tunnel example |
 | Ink: platter tray + selection copy/cut/paste | ✅ 0.4 | GLM 5.4 ran `selection copy` → `selection paste` live |
 | GitHub Actions: a tag builds and attaches Skywan.app | ✅ 0.4 | optional Developer ID signing and notarization |
+| Teach by recording `skywan teach record / replay` (Skydive movie instructions) | ✅ 0.5 | screen + mic + typed steps; replay hands the key frames and steps to the model; tested with GLM |
+| Multi-display composite view `--displays composite` (large view + thumbnails, click to peek) | ✅ 0.5 | verified on 3 displays; GLM counted them and described the thumbnails |
+| A stale "active task" no longer steers the next run | ✅ 0.5 | old active tasks are marked stopped when a new run starts (seen live) |
 | Realtime voice + video-grade screen stream (WebRTC) | 🔜 0.4 | OpenAI Realtime / Gemini Live / your own endpoint |
 | Remote control of another Mac | 🔜 0.5 | pairing code + fragmented stream |
 
@@ -139,6 +142,16 @@ skywan-client connect --brain ws://<A's IP>:8765 --token <token> --mode drive --
 
 Over the internet use an SSH tunnel or Tailscale: `ssh -L 8765:127.0.0.1:8765 macA`, then connect to `ws://127.0.0.1:8765` (no token). Details: [docs/remote.md](docs/remote.md).
 
+## Teach by recording, and several displays
+
+```bash
+skywan teach record --instructions "open Safari" --instructions "press cmd+t" --max-seconds 20   # record yourself once (--mic to narrate)
+skywan teach replay ~/.skywan/teach/<time> --run --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --dry-run   # let it repeat the task
+skywan run --displays composite --provider glm:glm-5.4 --text "what is on my other screen"      # large view + thumbnails; click a thumbnail to peek
+```
+
+See [docs/teach.md](docs/teach.md) and [docs/multi-display.md](docs/multi-display.md).
+
 ## Embed it in your app
 
 A web page can summon Skywan with one link, `skywan://ask?text=open%20Safari`; Electron and native shells use the companion settings-socket protocol (Skydive's); callwan-ui ships a `skywan-composer` component. See [docs/embedding.md](docs/embedding.md).
@@ -173,7 +186,8 @@ While it runs, screen frames, your voice and the target app's accessibility text
 
 ## Roadmap
 
-- 0.5 WebRTC full-duplex voice + video-grade screen stream (OpenAI Realtime / Gemini Live); multi-display composite with thumbnails; teach by recording
+- WebRTC full-duplex voice + video-grade screen stream (OpenAI Realtime / Gemini Live): needs a realtime endpoint key to test; the continuous session already gives the voice experience on any model. Mirroring the composite view and teach-by-recording in the Swift app client is tracked in issue #1
+- Windows / Linux clients keep Freefall's experimental status
 
 ## License
 

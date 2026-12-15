@@ -318,3 +318,27 @@ def test_remember_and_forget_write_permanent_memory(tmp_path):
     provider.script = 'say "小马"\ndone "answered"\n'
     asyncio.run(brain.run("what is my name"))
     assert "Memory from earlier sessions (facts about the user): 用户叫小马" in provider.calls[-1]["messages"][1].content
+
+
+def test_a_stale_active_task_is_stopped_so_it_cannot_steer_the_new_one(tmp_path):
+    """Seen live: a task left active by an earlier run was injected into every
+    context ("Tasks: #1 [active] Look at the screen...") and GLM answered it."""
+    from skywan.tasks import TaskStore
+
+    clock = SessionClock()
+    ring = FrameRing()
+    ring.push(Frame(b"\xff\xd8jpeg", 1280, 831, clock.now(), display=DISPLAY))
+    ks = KillSwitch()
+    decider = FakeDecider({"risk": 0, "step_done": 0.9})
+    tasks = TaskStore(tmp_path / "tasks.sqlite")
+    stale = tasks.add("Look at the screen and describe the app", activate=True)
+    provider = FakeProvider(script=['open "Safari"\ndone "opened"\n'], chunk=5)
+    brain = Brain(provider=provider, decider=decider, ring=ring, executor=Executor(DryRunBackend(), clock, ks),
+                  gate=SafetyGate(decider), clock=clock, killswitch=ks, tasks=tasks,
+                  config=BrainConfig(max_turns=3), printer=lambda msg: None)
+    result = asyncio.run(brain.run("打开 Safari"))
+    assert result.status == "done"
+    assert tasks.get(stale.id).status == "stopped"
+    assert tasks.active().title == "打开 Safari"
+    assert "Look at the screen" not in tasks.summary()
+    tasks.close()

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from copy import deepcopy
 from dataclasses import dataclass, field
+from typing import Awaitable, Callable
 from pathlib import Path
 
 from ..clock import SessionClock
@@ -14,8 +16,18 @@ from .events import HeldState, OSEvent, plan_events, release_all
 from .mapping import Mapping
 
 INPUT_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait"}
+POINTER_VERBS = {"move", "click", "double", "drag", "scroll"}  # carry a frame point
 # Home folders `open "Downloads"` resolves without a lookup.
 HOME_FOLDERS = ("Downloads", "Documents", "Desktop", "Pictures", "Music", "Movies", "Applications", "Public")
+
+
+def _primary_point(cmd: Command) -> tuple[float, float] | None:
+    """The frame point a pointer command acts on (a drag: where it starts)."""
+    if "x1" in cmd.args:
+        return cmd.args["x1"], cmd.args["y1"]
+    if "x" in cmd.args:
+        return cmd.args["x"], cmd.args["y"]
+    return None
 
 
 @dataclass
@@ -25,6 +37,7 @@ class ExecResult:
     posted_t: float | None = None  # session time the last OS event was posted
     injected: bool = False
     error: str | None = None
+    peeked: int | None = None  # display id when the command peeked at a thumbnail (composite view)
 
 
 class Executor:
@@ -34,6 +47,9 @@ class Executor:
         self.killswitch = killswitch or KillSwitch()
         self.live = live
         self.held = HeldState()
+        # Composite view: a pointer command on a thumbnail of another display
+        # is a peek, not input. The CLI wires this to `Capturer.peek`.
+        self.on_peek: Callable[[int], Awaitable[None] | None] | None = None
 
     async def execute(self, cmd: Command, frame: Frame | None) -> ExecResult:
         res = ExecResult(cmd)
@@ -41,6 +57,17 @@ class Executor:
             # Only a client that sent the element table can act on its ids.
             res.error = "element commands need a client with an element table"
             return res
+        if frame is not None and cmd.verb in POINTER_VERBS:
+            point = _primary_point(cmd)
+            if point is not None:
+                target = Mapping.peek_target(frame, *point)
+                if target is not None:
+                    return await self._peek(res, frame, target)
+                if Mapping.outside_main(frame, *point):
+                    # The thumbnail strip of a composite view: nothing to click there.
+                    res.error = "point is on the thumbnail strip, not on a display"
+                    res.posted_t = self.clock.now()
+                    return res
         if cmd.verb == "open" and self.live:
             # The Skywan app client opens it without taking focus (Background
             # mode); the CLI resolves apps and home folders with LaunchServices.
@@ -66,6 +93,27 @@ class Executor:
             self.release_all()
         res.posted_t = self.clock.now()
         res.injected = self.live and res.error is None
+        return res
+
+    async def _peek(self, res: ExecResult, frame: Frame, target: int) -> ExecResult:
+        """A pointer command on a thumbnail peeks at that display: nothing is
+        injected, the capturer shows it in the large view, and the command
+        counts as run. `on_peek` may be a coroutine: the CLI awaits the fresh
+        frame so the next planner turn works from the new view."""
+        res.injected = False
+        res.error = None
+        res.peeked = target
+        res.posted_t = self.clock.now()
+        if f"display {target}" not in (frame.label or ""):
+            frame.label = f"{frame.label} display {target}".strip()
+        on_peek = getattr(self, "on_peek", None)
+        if on_peek is not None:
+            try:
+                awaited = on_peek(target)
+                if inspect.isawaitable(awaited):
+                    await awaited
+            except Exception as exc:
+                res.error = f"peek failed: {exc}"
         return res
 
     async def _open(self, name: str) -> str | None:

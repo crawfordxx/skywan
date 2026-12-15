@@ -83,6 +83,9 @@ skywan run --live    --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --t
 | 远程控制另一台 Mac：`skywan remote pair` + `serve --pair` + token | ✅ 0.4 | 配对码 10 分钟、Bearer/`?token=`、错 token 401；SSH 隧道示例 |
 | 墨迹：platter 托盘 + selection 选中/复制/剪切/粘贴 | ✅ 0.4 | GLM 5.4 实测 `selection copy` → `selection paste` |
 | GitHub Actions：打 tag 自动构建并附上 Skywan.app | ✅ 0.4 | 可选 Developer ID 签名与公证 |
+| 录屏教学 `skywan teach record / replay`（Skydive movie instructions） | ✅ 0.5 | 录屏 + 麦克风 + 边做边打字；回放把关键帧和步骤交给模型重做；GLM 实测 |
+| 多屏合成视图 `--displays composite`（大视图 + 其他显示器缩略图，点缩略图 peek） | ✅ 0.5 | 三屏实测，GLM 正确数出 3 个显示器并描述缩略图 |
+| 上一轮残留的"活动任务"不再把模型带偏 | ✅ 0.5 | 启动新任务时把旧活动任务标为 stopped（实测踩坑） |
 | 实时语音 + 视频级屏幕流（WebRTC） | 🔜 0.4 | 对接 OpenAI Realtime / Gemini Live / 自建端点 |
 | 远程控制另一台 Mac | 🔜 0.5 | 配对码 + 分片流 |
 
@@ -144,6 +147,16 @@ skywan-client connect --brain ws://<A 的 IP>:8765 --token <token> --mode drive 
 
 公网请走 SSH 隧道或 Tailscale：`ssh -L 8765:127.0.0.1:8765 macA`，然后连 `ws://127.0.0.1:8765`（不需要 token）。详见 [docs/remote.md](docs/remote.md)。
 
+## 录屏教学与多屏
+
+```bash
+skywan teach record --instructions "打开 Safari" --instructions "按 cmd+t" --max-seconds 20   # 录自己做一遍（可加 --mic 边做边说）
+skywan teach replay ~/.skywan/teach/<时间> --run --provider glm:glm-5.4 --decider structured:glm:glm-5.4 --dry-run   # 让它照着做
+skywan run --displays composite --provider glm:glm-5.4 --text "看看另一块屏幕上是什么"      # 大视图 + 其他显示器缩略图，点缩略图切换
+```
+
+见 [docs/teach.md](docs/teach.md)、[docs/multi-display.md](docs/multi-display.md)。
+
 ## 嵌进你的 App
 
 网页一行链接 `skywan://ask?text=打开%20Safari` 即可唤起；Electron / 原生壳用 companion 设置套接字协议（Skydive 同款）；callwan-ui 已有 `skywan-composer` 组件。见 [docs/embedding.md](docs/embedding.md)。
@@ -194,7 +207,8 @@ args = ["mcp"]
 
 ## 路线图
 
-- 0.5 WebRTC 全双工实时语音 + 视频级屏幕流（对接 OpenAI Realtime / Gemini Live）；多屏合成 + 缩略图；录屏教学
+- WebRTC 全双工实时语音 + 视频级屏幕流（OpenAI Realtime / Gemini Live）：需要实时端点的 key 才能实测，连续会话已覆盖"任意模型"的语音体验；多屏合成与录屏教学在 App 端（Swift 客户端）的镜像实现见 issue #1
+- Windows / Linux 客户端沿用 Freefall 的实验状态
 
 ## 许可
 

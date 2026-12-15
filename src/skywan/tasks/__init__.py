@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('active','queued','done')),
+  status TEXT NOT NULL CHECK (status IN ('active','queued','done','stopped')),
   created REAL NOT NULL,
   updated REAL NOT NULL
 );
@@ -45,7 +45,30 @@ class TaskStore:
             Path(path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
         self.db.executescript(SCHEMA)
+        self._migrate_statuses()
         self.session = session
+
+    def _migrate_statuses(self) -> None:
+        """Databases created before 'stopped' existed carry the old CHECK on
+        tasks.status; SQLite cannot alter a CHECK, so rebuild the table once."""
+        sql = self.db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()
+        if not sql or "'stopped'" in sql[0]:
+            return
+        self.db.executescript("""
+            BEGIN;
+            CREATE TABLE tasks_new (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              title TEXT NOT NULL,
+              status TEXT NOT NULL CHECK (status IN ('active','queued','done','stopped')),
+              created REAL NOT NULL,
+              updated REAL NOT NULL
+            );
+            INSERT INTO tasks_new (id, title, status, created, updated)
+              SELECT id, title, status, created, updated FROM tasks;
+            DROP TABLE tasks;
+            ALTER TABLE tasks_new RENAME TO tasks;
+            COMMIT;
+        """)
 
     def close(self) -> None:
         self.db.close()
@@ -68,6 +91,13 @@ class TaskStore:
 
     def _deactivate(self) -> None:
         self.db.execute("UPDATE tasks SET status='queued', updated=? WHERE status='active'", (time.time(),))
+
+    def stop(self, task_id: int) -> Task | None:
+        """Mark a task stopped (an earlier run that never finished)."""
+        self.db.execute("UPDATE tasks SET status='stopped', updated=? WHERE id=?", (time.time(), task_id))
+        self.db.commit()
+        self.log("task_stop", "", task_id)
+        return self.get(task_id)
 
     def activate(self, task_id: int) -> Task | None:
         if self.get(task_id) is None:
@@ -125,6 +155,6 @@ class TaskStore:
     def summary(self) -> str:
         lines = []
         for t in self.list():
-            if t.status != "done":
+            if t.status not in ("done", "stopped"):  # stopped = an abandoned earlier run
                 lines.append(f"#{t.id} [{t.status}] {t.title}")
         return "\n".join(lines) if lines else "none"

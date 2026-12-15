@@ -1,2 +1,3 @@
 # Test token in tests/test_companion.py (a 32-hex placeholder, never a real key).
 950737b243597bb65ad76e9868b2825513443091:tests/test_companion.py:generic-api-key:27
+096e7eeb1f9eb39fd39c53a004b5f2b77b7cd4ed:tests/test_companion.py:generic-api-key:27
