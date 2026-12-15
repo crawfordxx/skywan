@@ -47,6 +47,7 @@ import Testing
     #expect(BlossomDockTile.State(buddy: .done) == .done)
 
     let tile = BlossomDockTile()
+    tile.liveClock = false  // only advance(by:) moves frames here
     #expect(!tile.isAnimating)  // idle is still
     tile.set(.done)
     #expect(tile.isAnimating)

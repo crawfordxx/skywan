@@ -24,7 +24,7 @@ from skywan.config import DEFAULT_BASE_URLS, DEFAULT_KEY_ENVS, Config
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="unix sockets")
 
-TOKEN = "0123456789abcdef"
+TOKEN = "0123456789abcdef" * 2  # a 32-hex test token (not a secret)
 
 
 @pytest.fixture
@@ -415,7 +415,11 @@ def test_second_client_is_dropped(sock_dir):
             r, w = await dial(sock)
             await asyncio.wait_for(r.readline(), 3)
             r2, w2 = await dial(sock)
-            assert await asyncio.wait_for(r2.read(), 3) == b""  # no agent-ready, just EOF
+            try:  # EOF on macOS; Linux may reset a connection closed before it was read
+                dropped = await asyncio.wait_for(r2.read(), 3)
+            except (ConnectionResetError, BrokenPipeError):
+                dropped = b""
+            assert dropped == b""  # no agent-ready, just EOF
             assert server.connected
             w.close()
         finally:

@@ -54,6 +54,9 @@ public final class BlossomDockTile {
     private var view: BlossomDockView?
     private var subs = Set<AnyCancellable>()
     let clock = BlossomFrameClock()
+    /// False in tests: the live 30 fps timer never starts, so `advance(by:)`
+    /// is the only thing that moves a frame (deterministic on slow runners).
+    var liveClock = true
     var frame = BlossomFrame()
     private var target: CGFloat = 0
     /// True while this tile gave the app its Dock icon (so it can take it back).
@@ -176,7 +179,7 @@ public final class BlossomDockTile {
     private func kick() {
         guard view != nil, isAnimating else { return }
         clock.handler = { [weak self] dt in self?.advance(by: dt) }
-        clock.start()
+        if liveClock { clock.start() }
     }
 
     /// The frame step (also what tests drive): smooth the level, advance the
